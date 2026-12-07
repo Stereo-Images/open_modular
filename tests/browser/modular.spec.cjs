@@ -294,8 +294,13 @@ test('three envelope shapes render reproducibly across reload with slow onsets a
     maxDifference = Math.max(maxDifference, Math.abs(a - b));
     squareError += (a - b) ** 2; signal += a * a;
   }
+  const samples = (wav.length - 44) / 2;
+  const rmsDifference = Math.sqrt(squareError / samples);
+  const signalRms = Math.sqrt(signal / samples);
+  // Sparse, quiet scores need an absolute quantization floor: one 16-bit
+  // step RMS, while retaining the two-step bound on every individual sample.
   expect(maxDifference).toBeLessThanOrEqual(2);
-  expect(Math.sqrt(squareError / signal)).toBeLessThan(0.0001);
+  expect(rmsDifference).toBeLessThanOrEqual(Math.max(1, signalRms * 0.0001));
   const rate = wav.readUInt32LE(24), duration = (wav.length - 44) / (4 * rate);
   const rms = (start, end) => {
     let sum = 0, count = 0;
@@ -308,7 +313,7 @@ test('three envelope shapes render reproducibly across reload with slow onsets a
   const slowOnset = rms(37.03, 37.2), swellPeak = rms(37.8, 38.02);
   const shortTail = rms(38.3, 39), longBody = rms(73.5, 74);
   const finalTail = rms(duration - 0.25, duration - 0.001);
-  console.log('Envelope PCM', { originalOnset, slowOnset, swellPeak, shortTail, longBody, finalTail, maxDifference });
+  console.log('Envelope PCM', { originalOnset, slowOnset, swellPeak, shortTail, longBody, finalTail, maxDifference, rmsDifference, signalRms });
   expect(originalOnset).toBeGreaterThan(slowOnset * 5);
   expect(swellPeak).toBeGreaterThan(slowOnset * 5);
   expect(shortTail).toBeGreaterThan(1); // Reverb survives the quick source fade.

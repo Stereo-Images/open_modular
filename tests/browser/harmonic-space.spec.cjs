@@ -8,6 +8,10 @@ test('a fourth player visibly rests while the first three hold distinct pitches'
     await page.goto('/modular.html?room=resting-trio');
     await expect(page.locator('#modularPlay')).toBeEnabled();
     await page.locator('#modularPlay').click();
+    // Audio startup is asynchronous; confirm join order before adding the next
+    // window so this test identifies the fourth member, not the fourth click.
+    await expect(page.locator('#ensembleStatus')).toHaveText(
+      `${i + 1} ${i === 0 ? 'voice' : 'voices'} · 121 Hz`, { timeout: 10000 });
     pages.push(page);
   }
   await expect(pages[3].locator('#windowStatus')).toHaveText('Resting. This window will take its turn in the trio.');
@@ -63,8 +67,10 @@ test('five-second swells and a warm bass render audible rises, deterministic exp
     maxDifference = Math.max(maxDifference, Math.abs(a - b));
     peak = Math.max(peak, Math.abs(a)); error += (a-b)**2; energy += a*a;
   }
+  const samples = (wav.length - 44) / 2;
+  const rmsDifference = Math.sqrt(error / samples), signalRms = Math.sqrt(energy / samples);
   expect(maxDifference).toBeLessThanOrEqual(2);
-  expect(Math.sqrt(error/energy)).toBeLessThan(0.0001);
+  expect(rmsDifference).toBeLessThanOrEqual(Math.max(1, signalRms * 0.0001));
   expect(peak).toBeLessThan(32767);
   const rate = wav.readUInt32LE(24), duration = (wav.length-44)/(rate*4);
   const rms = (start, end) => {
@@ -77,7 +83,7 @@ test('five-second swells and a warm bass render audible rises, deterministic exp
   const measurements = {
     early: rms(25.2,25.7), middle: rms(26.8,27.2), late: rms(29.5,30),
     reverb: rms(30.5,32), longPeak: rms(52.5,53), longDecay: rms(54,55),
-    bassEarly: rms(70.1,70.5), bassRise: rms(72.5,73.5), tail: rms(duration-.25,duration-.001), peak, maxDifference
+    bassEarly: rms(70.1,70.5), bassRise: rms(72.5,73.5), tail: rms(duration-.25,duration-.001), peak, maxDifference, rmsDifference, signalRms
   };
   console.log('Five-second swell PCM', measurements);
   expect(measurements.middle).toBeGreaterThan(measurements.early*2);
