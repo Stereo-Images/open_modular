@@ -44,11 +44,57 @@ async function open(page, room) {
 }
 async function scoreControls(page) { await page.locator('.modular-scores').evaluate(e => e.open = true); }
 
-test('the new home page opens the modular player without starting audio', async ({ page }) => {
-  await page.goto('/');
-  await page.getByRole('link', { name: 'Open Modular', exact: true }).click();
-  await expect(page.locator('#modularPlay')).toBeEnabled();
+test('repeated Open clicks launch distinct silent players in one room and keep the launcher available', async ({ page }) => {
+  await page.goto('/?room=launcher-ensemble');
+  const launch = page.getByRole('button', { name: 'Open', exact: true });
+  const players = [];
+  for (let i = 0; i < 2; i++) {
+    const opened = page.waitForEvent('popup');
+    await launch.click();
+    const player = await opened;
+    players.push(player);
+    await expect(player).toHaveURL('/modular.html?room=launcher-ensemble');
+    await expect(player.locator('#modularPlay')).toBeEnabled();
+    expect(await player.evaluate(() => modularProbe.contexts.length)).toBe(0);
+    expect(await player.evaluate(() => window.opener)).toBe(null);
+    await expect(player.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', /index\.html\?room=launcher-ensemble$/);
+  }
+  expect(players[0]).not.toBe(players[1]);
+  await expect(page).toHaveURL('/?room=launcher-ensemble');
   expect(await page.evaluate(() => modularProbe.contexts.length)).toBe(0);
+  await players[0].locator('#modularTone').fill('155');
+  await players[0].locator('#modularPlay').click();
+  await expect(players[1].locator('#modularTone')).toHaveValue('155');
+  await players[1].locator('#modularPlay').click();
+  for (const player of players) await expect(player.locator('#ensembleStatus')).toHaveText('2 voices · 155 Hz');
+});
+
+test('a blocked Open pop-up keeps the launcher and offers a working player link', async ({ page }) => {
+  await page.addInitScript(() => { window.open = () => null; });
+  await page.goto('/?room=blocked-launch');
+  await page.getByRole('button', { name: 'Open', exact: true }).click();
+  await expect(page).toHaveURL('/?room=blocked-launch');
+  await expect(page.locator('#popupHelp')).toBeVisible();
+  const fallback = page.getByRole('link', { name: 'Open a player in a new tab' });
+  const opened = page.waitForEvent('popup');
+  await fallback.click();
+  const player = await opened;
+  await expect(player).toHaveURL('/modular.html?room=blocked-launch');
+  await expect(player.locator('#modularPlay')).toBeEnabled();
+  expect(await player.evaluate(() => modularProbe.contexts.length)).toBe(0);
+});
+
+test('the simple Open page fits a narrow screen and supports keyboard launching', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('/');
+  await page.keyboard.press('Tab');
+  const launch = page.getByRole('button', { name: 'Open', exact: true });
+  await expect(launch).toBeFocused();
+  await expect(launch).toHaveCSS('outline-style', 'solid');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const opened = page.waitForEvent('popup');
+  await page.keyboard.press('Enter');
+  await expect((await opened).locator('#modularPlay')).toBeEnabled();
 });
 
 test('three real windows share tuning, keep their own lengths, and continue after the first closes', async ({ page, context }) => {
@@ -181,7 +227,7 @@ test('unsupported browsers fail clearly; malformed scores stay silent; narrow la
   await expect(page.locator('#replayScore')).toBeDisabled();
   expect(await page.evaluate(() => modularProbe.contexts.length)).toBe(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
-  await expect(page.getByRole('link', { name: 'Solo Open' })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open page' })).toBeVisible();
 });
 
 test('saved production renders left/right placement and contrasting bright/dark attacks in native WAV audio', async ({ page }) => {

@@ -1,153 +1,75 @@
 # Open Modular
 
-> *Bell Music for Desktop Listening*
+*An ensemble of independent bell voices by Aaron Koppel / Stereo Images.*
 
-## Modular
+**[Open](https://stereo-images.github.io/open_modular/)**
 
-This repository continues the modular player from [Stereo-Images/open](https://github.com/Stereo-Images/open), using its November 6, 2026 revision [b6e6aca](https://github.com/Stereo-Images/open/commit/b6e6acafdf3dfd01612954d8f92e1f6c99583326). Open **[modular.html](modular.html)**, or choose **Open Modular** on the home page. The original repository is independent of this experiment. Each window is a voice with its own steady tempo and ending. Each repeats one held pitch until its strikes meet another voice’s strikes. Those encounters can change the participating pitches and shared harmonic context; voices never adjust their clocks to make an encounter happen. Their independent pulses drift into and out of alignment; there is no shared beat or requirement to synchronize.
+Each player window is a voice with its own steady pulse. A voice holds a pitch until its strikes meet another voice's strikes, when the participating voices can move to new notes together. Bells strike, swell, and fade at different speeds while sharing a harmonic context.
 
-1. Serve this repository over HTTP(S), open **Modular**, choose a root tone and length, and press **Play**.
-2. Select **Add a window**, then press **Play** in the new window. All windows in the same room adopt the first active voice’s root tuning. A new window stays silent until its Play button is pressed.
-3. Choose Short, Long, or Infinite independently in each window. Short seeks an ending after about a minute; Long chooses its own 10–30 minute target; Infinite continues until stopped. Each voice ends on its held pitch at the next pulse after its target, then completes its chosen envelope and reverb tail.
-4. Stop or close any window to remove its voice. The others keep their pitches and tempos while their stereo position and level adapt. Finishing a timed voice does not end the other performances.
+Open Modular is a separate project from [Open](https://github.com/Stereo-Images/open). The two-track *Open* EP was made with the original Open player, not this modular instrument.
 
-Use the same desktop browser/profile and the same hosted copy of Open for every window. Up to eight voices can join a room. Start with two or three. The optional `?room=name` URL parameter creates a separate local ensemble; **Add a window** preserves it. This is local communication, not a connection between computers. Mobile background playback and browsers without `SharedWorker` are not supported by this mode. The page offers Solo Open when the ensemble is unavailable. Opening the HTML directly as a `file:` URL is insufficient.
+## Listening
 
-**Musical behavior.** Each voice independently chooses a fixed tempo between about 4 and 20 BPM (one pulse every 3–15.5 seconds), with the choice spread uniformly across that BPM range. Each also chooses its own starting phase. Its tempo appears beside its role. Joining or leaving never changes another voice’s tempo or phase; melodic and production decisions do not alter either. There is no per-strike timing jitter or extra phrase delay. A missed or resource-limited strike skips a pulse and resumes on its original grid. More windows produce more overlapping entries, with register preferences and softer levels keeping room for each voice. Up to eight clocks naturally fit a 160-attack-per-minute resource limit; only rapid stop/rejoin churn can reach that safeguard, which skips pulses without moving them. One bass layer is coordinated across the ensemble. This is a new compositional planner, not a reproduction of a solo engine-3 seed. The bell/bass synthesis and room renderer are reused from Open.
+1. Visit the **[Open page](https://stereo-images.github.io/open_modular/)** and click **Open** to launch a player in a new window.
+2. Choose a root tone and length, then press **Play** in that player.
+3. Click **Open** again on the landing page to add another player, or use **Add a window** inside a player. Each new player stays silent until you press its **Play** button.
+4. Stop or close individual players whenever you like; the others continue.
 
-**Pitch holds and meetings.** Once a voice has chosen its first note, it repeats that exact pitch. Ordinary strikes still vary their FM sound and stereo movement. Pitches, chord context, and key can change only when at least two established voices have actual planned strikes within 120 milliseconds of one another. Exact mathematical coincidence is not required. Only the voices in that encounter may choose new pitches; other voices keep theirs. The choices use solo Open's scale-step movement, register gravity, and small-movement/common-tone preferences. Each voice's phrase counts pitch decisions at meetings, not its repeated strikes. Timed endings keep the held pitch; there is no extra final cadence, passing-tone excursion, or automatic resolution between meetings.
+One player works on its own, repeating its held note with changing timbres and envelopes. Start two or three players to hear their pitches interact. Up to eight voices can play together. Every click opens a fresh player; the landing page stays available. If a pop-up is blocked, it offers a link to open a player in a new tab.
 
-An encounter counts once while that pair's pulses remain close. They must drift more than 240 milliseconds apart before that pair can trigger another encounter. There is also a 20-second minimum between accepted changes; expiration of that interval never triggers a change by itself. If the new voicing is incompatible with prominent decays or the other held notes, the ensemble keeps its existing notes and waits for a fresh meeting. Skipped pulses, stopped/finished voices, elapsed time, and merely predicted coincidences cannot supply a synchronization partner. A single voice holds its note indefinitely; two voices with no qualifying encounter also retain their notes and context indefinitely. With three or more voices, a meeting of any two is sufficient; the whole ensemble need not coincide.
+Use the same desktop browser, browser profile, and website for all players. The first active voice sets the root tuning for its ensemble, from 110 to 200 Hz. Short seeks an ending after about a minute; Long chooses a target between 10 and 30 minutes; Infinite continues until stopped. Each voice finishes independently, allowing its envelope and reverb to fade.
 
-**Harmonic context.** There is no prescribed chord progression or harmony-change timer. The shared color begins on I or vi and may change at an accepted meeting, favoring common tones and the notes heard in the previous 45 seconds. Minor triads, minor sevenths, and major-seventh colors remain available; dominant colors are occasional. A change by a fifth is possible after at least two accepted meetings, provided the untouched voices' held notes fit. The selected Hz value remains the major-frame reference in twelve-tone equal temperament, with vi as the relative minor; concert A=440 tuning is not required.
+For separate ensembles, add `?room=name` to the Open page URL. The launcher, **Add a window**, and the player's **Open page** link preserve that room. This coordinates windows locally on one computer; it is not a networked performance between computers. Desktop shared-worker support and HTTP(S) are required. Mobile background playback is not supported.
 
-New voicings consider all held pitches, including voices between strikes, and protect prominent ringing notes. A voice may move by step through its own decay at an encounter. Widely spaced in-scale sevenths and chordal dominant tritones remain available, while exposed adjacent semitones and unprepared tritones between voices are restricted. Faded tails no longer constrain a new voicing. These are Open's compositional preferences, not a strict four-part-writing validator.
+## Sound and harmony
 
-Theory references: [jazz voicings and guide tones](https://viva.pressbooks.pub/openmusictheory/chapter/jazz-voicings/), [triads and Roman numerals](https://open-musictheory.github.io/docs/fundamentals/triads/), and [voice leading](https://musictheory.pugetsound.edu/mt21c/VoiceLeading.html).
-
-**Ensemble production.** Windows spread across a moderate stereo field. Each strike begins near its voice's position and drifts slightly; joining/leaving windows changes later positions gradually, without moving already scheduled decays. The centered bass can enter or change only at an accepted meeting, and only when it accommodates all held pitches and prominent decays. It can use a root, third, fifth, or seventh, favoring a small move from the previous bass. Subsequent bell entries remain above it while it rings. The coordinator remembers each active voice's current brightness and estimates the fading brightness of departed voices. A bright voice lowers the brightness allowance for subsequent strikes in other windows. This changes FM modulation depth and the per-bell lowpass cutoff together, while retaining individual bell ratios and detuning. Pitch tension and timbral brightness are separate: a dissonance need not be the brightest sound. New bell levels also fall with the square root of the number of active or prominently ringing voices. Voices above 8 BPM receive a further level reduction, and faster voices have shorter original planning durations (down to nine seconds); their pulse grids remain unchanged. Final notes retain their original 25-second planning window; their amplitude follows the selected envelope described below. These are shared planning rules, not microphone-based listening, an audio limiter, or synchronized modulation cycles.
-
-### Bell envelopes
-
-Each new strike has an equal one-third chance of one of these amplitude envelopes. All FM partials in that strike share the same envelope.
+Every strike has an equal chance of one of three amplitude shapes. All FM partials in a bell share its envelope.
 
 | Shape | Attack | Decay after the peak |
 | --- | --- | --- |
-| Original bell | 10 ms | Original decay, ending at the original note duration |
+| Original bell | 10 ms | Original long decay |
 | Swell with quick fade | Uniformly 250–1,000 ms | Independently uniform 50–1,000 ms |
-| Swell with long fade | Uniformly 250–1,000 ms | Continues to the original note end |
+| Swell with long fade | Uniformly 250–1,000 ms | Fades through the original note duration |
 
-The source used Web Audio times in seconds: a fixed `0.01`-second attack followed by one exponential decay to a gain of `0.0001`. Newly generated notes had total durations from 9 to just under 28 seconds (25 seconds for endings), giving an original minimum decay of 8.99 seconds. There was no separate sustain or release stage. This experiment therefore varies **attack and decay**, with a separate original-envelope category. Slow attacks start at 250 ms so they are distinct from the original strikes. Quick fades reach silence smoothly over their last 5 ms. Long swells keep the original note end, rather than appending time to it. The ten-second convolution reverb, pre-delay, filters, resonators, and their cleanup margins remain intact.
+Original note durations run from 9 to just under 28 seconds, with a 25-second planning window for ending notes. There is no separate sustain or release stage. Quick fades reach silence smoothly over their final 5 ms. The ten-second convolution reverb continues after a bell stops.
 
-A dedicated Mulberry32 stream derived from each event seed (`seed XOR 0x454E5650`) chooses the shape, attack, and short decay with separate draws. It never advances the musical, FM, timing, or production streams. Replaying or exporting does not draw a fresh envelope. Pitch, event time, original duration, stereo trajectory, FM controls, and bass decisions are preserved for matching seeds and membership history. The earlier modular version has a bass layer; it predates the later solo organ interludes, which have not been added to this copy.
+Each voice chooses a fixed tempo between about 4 and 20 BPM. Pitches can change when two or more established voices have planned strikes within 120 ms of one another. Their clocks never adjust to force a meeting. The same pair must drift apart before it can trigger another encounter, and accepted changes are at least 20 seconds apart. Other voices keep their held notes.
 
-**Harmony during swells.** Pulse encounters still coordinate the pitches at their scheduled starts. Peaks may arrive at different times; they do not trigger another pitch or harmonic change. All peaks occur before even the planner's earliest own-voice overlap exception. Quick fades finish within its protected overlap window. Long swells rejoin the original amplitude curve halfway through the note and remain at or below it afterward, so a note does not stay prominent beyond the point the planner treats it as quiet. The planner retains the original duration windows even for quick fades, conservatively protecting overlapping notes. Existing allowances for stepwise motion, spaced sevenths, and chordal tritones remain musical choices. These checks concern nominal pitches and envelopes, not elimination of every inharmonic FM partial.
+The shared harmony favors common tones and small melodic moves, with major and minor triads, seventh chords, and occasional key changes. New voicings account for held notes and prominent decays. A centered bass layer can enter at a meeting when it fits the other voices. Stereo positions, brightness, and levels adapt to the ensemble.
 
-**Keeping a performance.** Under **Keep a performance**, save an ensemble score (`.json`) or export an ensemble WAV. Each captures all voices’ planned events from the most recent 30 minutes, through the time of the request. A score can be loaded later and played in one window, or rendered as a 16-bit stereo WAV at 44.1 kHz. The version-5 format retains every strike's timing, pitch, stereo trajectory, brightness, and amplitude envelope (attack and decay in seconds). Live playback, loaded-score playback, and WAV export use the same envelope renderer. Previously saved version-1 through version-4 scores keep their recorded musical decisions and rendering rules. Saved scores are limited to 5,120 events; imported files must be smaller than 4 MB. Scores have a separate format/version; ordinary solo seeds and replay links do not encode a modular performance. Its ensemble seed alone cannot capture when windows joined or left. Keep the score JSON to reproduce the full performance. Save before closing every window or starting a new ensemble after all voices stop. A WAV preserves the intended notes, timing, timbral choices, envelopes, and full reverb tails; abrupt window closures, missed device audio, and the independently moving room filters in each live window are not captured as an exact live mix. A 30-minute WAV export requires substantial memory.
+Slow attacks do not trigger a second pitch change at their peaks. Long swells rejoin the original amplitude curve halfway through each note and remain at or below it afterward, keeping the harmonic overlap checks valid. Quick fades end within the same protected window. The planner conservatively retains the original duration windows for all shapes.
 
-**Coordination.** A `SharedWorker` owns membership and harmonic context, so closing the first window does not remove the coordinator. It schedules each independently timed event about 2.5 seconds ahead (up to 2.62 seconds to keep a meeting together across a scheduling boundary); windows map those timestamps to their own Web Audio clocks. After a brief scheduler stall, missed pulses are skipped while the original phase is retained; late events are not played in a catch-up burst. A suspended or unresponsive voice leaves the ensemble and requires Play to rejoin. Small device timing differences are acceptable to the composition. Musical planning, protocol/expiry, score validation, and multi-window browser checks live in `tests/`.
+## Keeping a performance
 
-To run locally:
+Open **Keep a performance** in any player to save an ensemble score (`.json`) or export a 16-bit stereo WAV at 44.1 kHz. A score captures all voices' planned events from the most recent 30 minutes, through the time of the request. Load a saved score to replay or export the ensemble in one player.
+
+Keep the JSON to reproduce a performance. An ensemble seed alone cannot capture when players joined or left. Version-5 scores retain each strike's timing, pitch, stereo trajectory, brightness, and envelope; earlier version-1 through version-4 scores keep their original rendering rules.
+
+Envelope choices use a dedicated random stream derived from each event seed, leaving the musical and FM streams unchanged. Live playback, score replay, and export share the envelope renderer. A WAV includes the planned notes and full reverb tails; browser stalls, abrupt window closures, and each live window's independently moving room filters may make the live mix differ. Long exports require substantial memory.
+
+## Running locally
 
 ```sh
 git clone https://github.com/Stereo-Images/open_modular.git
 cd open_modular
 node tests/serve.cjs
-# Open http://127.0.0.1:4173/modular.html
 ```
 
-Run `npm ci --ignore-scripts`, `npm test`, and `npm run test:browser` for the automated checks. Browser tests require Playwright browser installations; see [tests/README.md](tests/README.md).
+Open [http://127.0.0.1:4173/](http://127.0.0.1:4173/) for the launcher. Opening the HTML directly as a file is insufficient.
 
-### Original solo player
+The instrument uses the Web Audio API and has no runtime dependencies. For development checks:
 
-The copied solo player and its engine-1/engine-3 replay rules remain available at [player.html](player.html), unchanged musically. The notes below describe that historical solo version, not the latest Open release.
+```sh
+npm ci --ignore-scripts
+npm test
+npx playwright install --with-deps --only-shell chromium firefox webkit
+npm run test:browser
+```
 
-Bells are instruments of distance. Their sound travels far, and that distance is tinged with a special kind of melancholy—the kind that comes after a struggle. I have wanted a music which studies this journey within sound itself: the collision of waves harmonic and inharmonic, and the long decay that follows. Distance gives resonance.
+See [the testing notes](tests/README.md) for coverage and rendering tolerances.
 
-What resonates? [*Open*](https://stereo-images.github.io/open/) answers that question in a multitude of ways. In each performance, every tone is a new physical event, ringing in a particular way and gesturing towards the next. Because Open lives in a browser, I carry that distance with me wherever I go.
+## Origins and license
 
-*Open* renders low, slow bell tones anchored to familiar harmony. Yet the tones themselves are inharmonic—the music resolves from moment to moment, but never within the moment itself. 
-
-The sounds do not ask for your full attention. Rather, they sit alongside whatever else is happening: the light in your room, the noise outside, or the work you are doing. 
-
-*Open* is meant to run quietly in the background: no logins, no accounts. Only your last root tone and length are remembered locally. Its uniqueness lies in the unpredictability of a first encounter: you discover the music as it happens. Pressing Play draws a fresh seed; Replay returns to the performance you have just discovered. A performance can be revisited, shared, or saved without changing how the next new performance unfolds.
-
-
-
-### Musical Structure & Harmony
-In Short, Long, and Infinite modes, the engine follows the same rules to shape the changing harmony:
-
-* **Circle of Fifths:** Harmonic centers shift gradually between related keys.
-* **Contour Constraints:** A bounded random walk keeps the melody between A2 and G#4. Notes that exceed the range are octave-shifted downward.
-* **Tension Mapping:** Cadence choices and resets at the start of an arc update a tension value. Phrase position and tension influence the next cadence; tension also shapes FM brightness, the use of fractured ratios, and whether a drone includes a third.
-
-Short and Long seek a musical ending around their target duration. The tonic remains the fallback. A fifth can end a settled passage when the melody returns to a recent pitch by step or repetition. A major sixth needs a stepwise excursion back to a recent pitch in a major passage. Both require a stable harmonic center, low tension, and compatibility with any remaining drone. All voices and reverb finish their full decay. Infinite continues developing the same musical structure until stopped.
-
-These ending rules allow a settled passage to remain harmonically open. They guide the choice of a final note without prescribing a particular melody or guaranteeing an equally convincing ending in every performance.
-
-Only ending eligibility changes. Melody generation, note timing, tempo, drones, tuning, synthesis, and stereo movement retain their existing rules. The ending check consumes no random draws and leaves every planned voice before the chosen ending unchanged.
-
-### Technical Architecture
-
-Release line: **v1.0** (1.0.0). Musical engine: **3**, with engine **1** retained for saved replays. Engine identifiers describe musical behavior independently of the release number.
-
-*Open* uses the standard Web Audio API with no runtime dependencies, using a custom procedural engine to synthesize the environment live.
-
-* **Drone Voicing:** To prevent low-end mud, the engine analyzes tension and melody in real-time. It forces the drone to collapse into a neutral "Open Fifth" when the melody is complex, and only allows the warm "Third" interval to bloom when the harmony is stable.
-* **Synthesis (FM Drift):** Notes are synthesized by frequency modulation oscillator pairs. To replicate the physical imperfections of cast metal, each note triggers a cluster of voices with highly dynamic FM ratios, drifting unpredictably between 1.5 and 4.0 in stable passages. Under higher harmonic tension, voices instead draw from a separate set of irrational ratios (√2, φ, and others) for a more fractured, inharmonic color. This introduces a wild, inharmonic metallic smear to the attack, while a gentle lowpass filter — tuned for a smooth rolloff rather than a resonant peak — quickly tames the high end so the note settles into a dark, woody tone.
-* **Moving Resonators:** Three slowly moving bandpass filters add a quiet layer of changing overtones to the direct sound and reverb input. Their motion continues through notes and decays.
-* **Stereo Drift:** Each bell strike and bass note starts centered and has a 65% chance of drifting gently to its own stereo position over the note’s duration. Panning uses a separate random stream and feeds both the direct sound and reverb.
-* **Glacial Pacing:** The engine limits event density to preserve long spaces between strikes and allow the reverb tail to breathe. The scheduler will never exceed roughly 15 strikes per minute.
-* **Physics:** The engine models physical decay by reducing the Modulation Index (brightness) faster than the Amplitude (volume). The sound starts complex and fades into a pure sine wave.
-* **Delayed Entry:** The scheduler begins slightly before the first audible event, avoiding an abrupt “start button” feeling.
-* **Acoustics:**
-    * **Impulse Response:** A custom convolution reverb with a 10-second impulse response. Its noise envelope uses a decay-curve exponent of 2.8.
-    * **Pre-Delay (15ms):** Reverb arrives close to the dry strike while preserving the 10ms bell attack.
-    * **Filter (4200Hz):** The reverb return is low-passed to remove digital harshness while keeping the upper harmonics.
-
-### Usage
-A desktop browser is recommended for listening, with keyboard shortcuts for recording and WAV export.
-
-Set the length and root tone before pressing Play.
-
-1. **Length:** Select Short, Long, or Infinite. Short is a song-like form with a 1-minute ending target and typically lasts about 1–3 minutes. Long is a more ambient form with an ending target chosen between 10 and 30 minutes for each performance. A qualified fifth or sixth may close the passage on the strike just before the target, at most six seconds early; otherwise the music continues toward a suitable ending. These are ranges rather than fixed runtimes: resolving the phrase and allowing the sound to decay can carry a performance beyond them. Infinite continues until stopped.
-2. **Root Tone:** Drag the dial up to raise the root frequency or down to lower it, using a mouse or touch. The range is 110–200 Hz. With the dial focused, use the arrow keys for 1 Hz adjustments. The readout below the dial shows the selected frequency.
-3. **Play:** Create a new performance using the selected root tone and length.
-4. **Replay:** Restart the current or most recent performance from the beginning with its saved root tone, length, and WAV sample rate. Replay restores the dial and length even if you changed them after stopping. It is disabled until a performance has started, then remains available during playback, after Stop, and after a natural ending.
-5. **Stop:** Fade out playback. The most recent performance remains available to replay, share, or export.
-
-During playback, including the final notes and reverb tail, Play stays highlighted, the length menu and dial are locked, and both controls and the frequency readout turn gray. Stop becomes highlighted and the controls become available again when the sound finishes, or when you press Stop. Changed settings apply to the next new performance started with Play.
-
-Replay remembers only the most recent performance in the current page session. Reloading or closing the page clears it. Keep a replay link or the original WAV filename to return later through Revisit.
-
-Your last length and root tone are remembered locally. On mobile, keep the player page active: switching apps or tabs, or locking the screen, stops playback. Press Replay to restart the last performance if the page session is still available, or Play to start a new one.
-
-### Revisiting a Performance
-
-Open **Revisit** below the playback buttons to load an earlier performance, share a replay link, or export a WAV.
-
-1. **Load & play:** Paste an eight-character hexadecimal seed, an Open WAV filename (with or without `.wav`), or a replay link, then press Load & play. A seed or older filename uses the root tone and length currently selected above. A bare seed uses the current engine; an older filename without an engine tag uses engine 1 by convention. New WAV filenames and replay links restore those settings automatically, including the root tone dial position. Opening a replay link prepares the controls and waits for you to press Load & play; it never starts audio automatically. Once loaded and playing, this becomes the performance returned to by the main Replay button. Play always draws a fresh seed, even when a replay link is open.
-2. **Copy replay link:** After playing or replaying, copy a link to that performance. It includes the seed, root tone, length, musical engine version, and WAV sample rate. If clipboard access is unavailable, a selected link appears for manual copying. Copy and export always refer to the current or most recent performance, even if you change the controls after stopping.
-3. **Export again:** Use Export WAV in Revisit, or **`Shift + E`**, to render the performance from its beginning. You can stop listening immediately and still export its complete planned ending. A saved replay link or new WAV filename lets you return after closing the page.
-
-The generator is deterministic: matching seed, root tone, length, and engine version reproduce the planned notes, timing, FM voices, and stereo movement. The sample rate is retained for WAV rendering; live playback uses the device's audio rate. Browser or device differences can affect the rendered samples, and mastering or other processing applied outside Open is not part of replay. Repeating a seed deliberately revisits a performance; fresh random seeds are not a mathematical guarantee that a seed can never recur.
-
-Older filenames contain a seed and timestamps but omit the root tone, length, and engine version. Replay cannot infer those missing settings from the filename or verify which engine made it. Links and new filenames with an unsupported engine version are rejected with an explanation, rather than silently replayed with changed musical rules. The player supports engines 1 and 3. Engine-1 links and filenames preserve the original tonic endings. New performances use engine 3, and their full filenames and replay links retain that version. A bare seed can therefore have a different ending under the current engine. The player does not reconstruct a seed from an audio recording.
-
-### Output & Saving
-Save the audio for listening and keep its original filename or replay link to preserve the settings. Live recording remains a desktop keyboard feature; WAV export is also available in Revisit.
-
-* **Live Recording:** Press **`Shift + R`** to capture the current mix in real time; press it again to save. The browser selects the recording format, saved as `.webm`, `.ogg`, or `.m4a`. Recording also finishes automatically after a natural ending and its remaining audio tail.
-* **Export WAV:** Press **`Shift + E`** or choose **Export WAV** in Revisit to save the current or most recent performance from its beginning as a lossless, 16-bit PCM `.wav` file. The WAV uses the same planned notes, FM variations, stereo movement, resonators, reverb, and natural ending as live playback. You can export while listening or after Stop; stopping early does not shorten the planned performance. Repeated exports preserve it until the next Play, Replay, or page close. Each playback gets a run identifier consisting of the seed and a base-36 start timestamp. Each export gets its actual export timestamp. The filename also carries the complete replay settings: `open-run-<seed>-<start>-g<engine>-<tone>hz-<length>-<rate>sr-<export-timestamp>.wav`. Replaying creates a new run identifier while retaining the musical seed and settings.
-* **Timing:** Export reproduces the intended performance, excluding browser stalls and manual Stop fades. A timed run includes its complete natural ending and reverb tail, so its WAV can be appreciably longer than the selected time. Infinite exports the same first 30 minutes of planned events plus their remaining decay, while live playback continues. To start a new performance, press Play again.
-* **Rendering:** WAV rendering runs independently through `OfflineAudioContext`, with encoding in a worker. Revisit and the browser tab title show preparation, rendering, encoding, and completion or failure. Longer runs take time to render; pressing Shift + E again while busy does not queue another export. The shortcut also works while the length menu or root tone dial has focus, and is ignored while typing in the replay field. New runs use the sample rate captured from the live audio context (commonly 44.1 or 48 kHz); a complete replay link or filename restores its recorded WAV sample rate. Export does not interrupt playback. Small rendering differences across browsers or devices are possible; the performance is shared, rather than a recording of the device output.
-
-**Long exports need memory.** Plan for Long exports of up to about 35 minutes, though this is not a hard duration limit. For 35 minutes of stereo audio alone, the uncompressed render buffer is about 741 MB at 44.1 kHz or 806 MB at 48 kHz; the WAV adds about 370 MB or 403 MB. Longer endings, decay, browser internals, and synthesis can add to these requirements. Leave plenty of available memory and close other demanding tabs or apps before a long export. Available system memory does not guarantee the browser can complete it; if an export fails or the tab closes, start a shorter run and try again. These are calculated data sizes, not measured peak RAM requirements.
-
-
----
-
-### License
+The starting point was the November 6, 2026 modular revision of Open, [b6e6aca](https://github.com/Stereo-Images/open/commit/b6e6acafdf3dfd01612954d8f92e1f6c99583326). This repository develops that instrument independently.
 
 [MIT License](LICENSE). Copyright (c) 2026 Aaron Koppel.
-

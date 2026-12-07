@@ -7,6 +7,9 @@
     const { clock, validateScore } = window.OpenModular;
     const roomParam = new URLSearchParams(location.search).get("room") || "open";
     const room = /^[a-zA-Z0-9_-]{1,40}$/.test(roomParam) ? roomParam : "open";
+    const openPage = new URL("index.html", location.href);
+    openPage.searchParams.set("room", room);
+    $("openPage").href = openPage.href;
     const mobile = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent) ||
       (navigator.maxTouchPoints > 0 && /Macintosh/i.test(navigator.userAgent));
     let worker, id, ready = false, joined = false, joining = false, replaying = false;
@@ -191,10 +194,10 @@
     }
     const supported = audio && "SharedWorker" in window && !mobile && /^https?:$/.test(location.protocol);
     if (supported) {
-      try { connect(); } catch { fail("Modular needs a desktop browser with shared-worker support. Solo Open is available below."); }
+      try { connect(); } catch { fail("Modular needs a desktop browser with shared-worker support."); }
     } else {
       $("loadScore").disabled = mobile || !audio;
-      message("Modular needs a supported desktop browser and an HTTP(S) page. Solo Open is available below.");
+      message("Modular needs a supported desktop browser and an HTTP(S) page.");
       update();
     }
     const heartbeat = setInterval(() => {

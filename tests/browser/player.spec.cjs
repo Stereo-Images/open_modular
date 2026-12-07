@@ -54,31 +54,10 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('a blocked pop-up opens the player in the current tab', async ({ page }) => {
-  await page.addInitScript(() => { window.open = () => null; });
-  await page.goto('/index.html');
-  await page.locator('#launchPlayer').click();
-  await expect(page).toHaveURL(/\/player\.html$/);
-  await expect(page.locator('#playNow')).toBeVisible();
-});
-
-test('an allowed pop-up preserves the separate player window', async ({ page }) => {
-  await page.goto('/index.html');
-  const opened = page.waitForEvent('popup');
-  await page.locator('#launchPlayer').click();
-  const player = await opened;
-  await expect(player.locator('#playNow')).toBeVisible();
-  await expect(page).toHaveURL(/\/index\.html$/);
-  await player.close();
-});
-
 const replayQuery = 'seed=03b38656&tone=200&length=short&engine=1&rate=44100';
 
-test('replay links survive the launcher and wait for explicit Load & play', async ({ page }) => {
-  await page.addInitScript(() => { window.open = () => null; });
-  await page.goto('/index.html?' + replayQuery);
-  await page.locator('#launchPlayer').click();
-  await expect(page).toHaveURL('/player.html?' + replayQuery);
+test('legacy solo replay links wait for explicit Load & play', async ({ page }) => {
+  await page.goto('/player.html?' + replayQuery);
   await expect(page.locator('#revisit')).toHaveAttribute('open', '');
   await expect(page.locator('#tone')).toHaveValue('200');
   await expect(page.locator('#songDuration')).toHaveValue('short');

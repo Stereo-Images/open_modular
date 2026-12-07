@@ -81,6 +81,10 @@ summary:focus-visible{
   text-align:center;
 }
 
+.launcher .modular-subtitle{ margin-top:20px; }
+.launcher-fallback{ margin-top:20px; }
+.launcher-fallback a{ display:inline-block; padding:12px; }
+
 .hint{
   margin:14px 0 0 0;
   font-size:0.85rem;

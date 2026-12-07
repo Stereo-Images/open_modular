@@ -22,7 +22,7 @@
   <meta name="twitter:image" content="https://stereo-images.github.io/open_modular/social-preview.png" />
   <meta name="twitter:image:alt" content="Open Modular — Bell Music for Desktop Listening. By Aaron Koppel." />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
-  <link rel="stylesheet" href="style.css?v=modular-2" />
+  <link rel="stylesheet" href="style.css?v=modular-9" />
 </head>
 <body class="launcher">
   <main class="shell" aria-labelledby="launchHeading">
@@ -30,47 +30,20 @@
 
     <section class="launchOnly">
       <div class="launch-actions">
-        <a class="btn btn-launch" href="modular.html" aria-describedby="desktopHint">Open Modular</a>
+        <button type="button" id="launchPlayer" class="btn btn-launch" aria-describedby="desktopHint">Open</button>
       </div>
-      <p id="desktopHint" class="hint">Best experienced in a desktop browser.</p>
-      <button type="button" id="launchPlayer" class="btn modular-launch">Solo Open</button>
+      <p class="modular-subtitle launcher-subtitle">Modular</p>
+      <p id="desktopHint" class="hint">Open one or more players.<br />Press Play in each window to join.</p>
+      <p class="hint">For desktop listening.</p>
+      <div id="popupHelp" class="launcher-fallback" hidden>
+        <p class="hint" role="status">Your browser blocked the player window.</p>
+        <a id="popupFallback" class="modular-link" href="modular.html" target="_blank" rel="noopener">Open a player in a new tab</a>
+      </div>
+      <noscript><p class="hint">Enable JavaScript to open and play the instrument.</p></noscript>
     </section>
   </main>
 
-  <script>
-    (() => {
-      function isMobileDevice() {
-        const ua = navigator.userAgent || "";
-        const isBasicMobile = /iPhone|iPad|iPod|Android/i.test(ua);
-        // iPadOS reports its UA as "Macintosh" by default, so the regex above
-        // misses real iPads — catch them via touch capability instead. This
-        // matches the detection used inside player.js itself.
-        const isIPadOS = (navigator.maxTouchPoints > 0) && /Macintosh/i.test(ua);
-        return isBasicMobile || isIPadOS;
-      }
-
-      function openPlayer() {
-        const playerUrl = "player.html" + window.location.search;
-        if (isMobileDevice()) {
-          // Mobile: same tab
-          window.location.href = playerUrl;
-          return;
-        }
-        // Desktop: popout window
-        const width = 520, height = 720;
-        const left = Math.max(0, (window.screen.width / 2) - (width / 2));
-        const top = Math.max(0, (window.screen.height / 2) - (height / 2));
-        const playerWindow = window.open(
-          playerUrl,
-          "open_player",
-          `width=${width},height=${height},left=${left},top=${top},resizable=yes,scrollbars=yes,status=no`
-        );
-        if (!playerWindow) window.location.href = playerUrl;
-      }
-
-      document.getElementById("launchPlayer")?.addEventListener("click", openPlayer);
-    })();
-  </script>
+  <script src="launcher.js?v=1"></script>
 </body>
 </html>
 
