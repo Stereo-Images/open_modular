@@ -276,6 +276,47 @@ test('all envelope shapes share live/replay/export automation, preserve FM and b
   }
 });
 
+test('five-second linear swells and bass-only blooms share live/replay/export controls without cutting tails', async () => {
+  for (const [kind, envelope, duration] of [
+    ['bell', { shape: 'swell-short', attack: 5, decay: 0.05, curve: 'continuous' }, 9],
+    ['bell', { shape: 'swell-long', attack: 5, decay: 4, curve: 'continuous' }, 9],
+    ['bass', { shape: 'bass-swell', attack: 4, decay: 24 }, 28]
+  ]) {
+    const score = { format: 'open-modular', version: 6, tone: 121, seed: 42,
+      events: [{ time: 0, performer: 'a', seed: 81, notes: [{ kind, freq: kind === 'bell' ? 200 : 80.75,
+        duration, volume: 0.2, tension: 0, instability: 0,
+        production: { panStart: 0, panEnd: 0, brightness: 0.2 }, envelope }] }] };
+    const live = modularAudioHarness();
+    await live.sandbox.OpenModularAudio.start(42);
+    assert.ok(live.sandbox.OpenModularAudio.schedule({ ...score.events[0], at: 2.5 }));
+    const replay = modularAudioHarness();
+    await replay.sandbox.OpenModularAudio.replay(score);
+    const pending = replay.sandbox.OpenModularAudio.export(score);
+    const offline = replay.contexts[1], controls = voiceControls(offline);
+    assert.deepEqual(voiceControls(live.contexts[0], 2.5), controls);
+    assert.deepEqual(voiceControls(replay.contexts[0], replay.api.state().bus.origin), controls);
+    const gains = offline.nodes.filter(n => n.kind === 'gain' && n.gain.events[0]?.[1] === 0.0001);
+    for (const gain of gains) {
+      const events = gain.gain.events;
+      assert.equal(events[1][0], 'ramp');
+      assert.equal(events[1][2], envelope.attack);
+      assert.equal(events.at(-1)[1], 0);
+      assert.equal(events.at(-1)[2], kind === 'bell' && envelope.shape === 'swell-short' ? 5.05 : duration);
+      assert.ok(events.every((e, i) => Number.isFinite(e[1]) && (e[0] !== 'exp' || e[1] > 0) && (!i || e[2] > events[i-1][2])));
+      const oscillator = offline.nodes.find(n => n.kind === 'oscillator' && n.connections.includes(gain));
+      assert.equal(oscillator.stopTime, events.at(-1)[2]);
+      if (envelope.shape === 'swell-long') assert.equal(events.length, 4, 'no halfway clamp compresses the new long decay');
+    }
+    assert.ok(offline.length / offline.sampleRate >= duration + 10.465);
+    offline.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+    await pending;
+    replay.advance(45); live.advance(45);
+    assert.equal(replay.api.state().nodes, 0);
+    live.sandbox.OpenModularAudio.stop(); live.advance(0.2);
+    assert.equal(live.api.state().nodes, 0);
+  }
+});
+
 test('modular audio maps each future event to its own clock and drops late events', async () => {
   const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
   await audio.start(42);

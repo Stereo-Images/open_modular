@@ -56,7 +56,7 @@ jobs:
         if: runner.os == 'macOS'
         run: defaults write NSGlobalDomain AppleKeyboardUIMode -int 3
       - name: Run modular browser checks
-        run: npm run test:browser -- tests/browser/modular.spec.cjs ${{ matrix.projects }}
+        run: npm run test:browser -- tests/browser/modular.spec.cjs tests/browser/harmonic-space.spec.cjs ${{ matrix.projects }}
       - name: Run solo browser checks
         run: npm run test:browser -- tests/browser/player.spec.cjs ${{ matrix.projects }}
 

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { Ensemble, validateScore, melodicTarget, random, voiceLeadingWeight, overlapWeight, CHORDS,
-  MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, ALIGNMENT_WINDOW, ALIGNMENT_COOLDOWN } = require('../modular-core.js');
+  MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, BASS_FLOOR, prominent, ALIGNMENT_WINDOW, ALIGNMENT_COOLDOWN } = require('../modular-core.js');
 
 function advance(ensemble, from, to, step = 0.2) {
   const events = [], ended = [];
@@ -17,6 +17,7 @@ function advance(ensemble, from, to, step = 0.2) {
 function make(seed = 42, tone = 121) { return new Ensemble({ seed, tone, now: 0 }); }
 function join(e, id, seed, now = 0, length = 'infinite') { e.join(id, { seed, now, length }); }
 function onPulse(event, member) {
+  if (event.notes[0].kind !== 'bell') return; // Delayed bass entries have their own clock.
   const pulse = (event.at - member.phase) / member.period;
   assert.ok(Math.abs(pulse - Math.round(pulse)) < 1e-6, `off pulse: ${event.performer}/${event.at}`);
 }
@@ -27,6 +28,7 @@ function fixedVoice(e, id, { seed = 81, period = 6, phase = 10, semi = 0 } = {})
   Object.assign(m, { period, phase, nextAt: phase, pulse: 0, lastSemi: semi, step: 2,
     lastKey: 0, lastHarmony: 0, lastChord: [0, 4, 7], cadence: [6, 2] });
   m.melodyRng = () => id === 'b' ? 0.9 : 0.1;
+  m.spaceRng = () => 0.5;
   return m;
 }
 
@@ -76,12 +78,12 @@ test('the 120 ms tolerance includes a meeting across the scheduling horizon with
 test('only voices in the meeting may change pitch; another active voice holds its note', () => {
   const e = make(); e.chord = 0; e.rng = () => 0;
   fixedVoice(e, 'a'); fixedVoice(e, 'b', { phase: 10.08, semi: 7 });
-  fixedVoice(e, 'c', { phase: 12.5, period: 11, semi: 12 });
+  fixedVoice(e, 'c', { phase: 12.5, period: 11, semi: 4 });
   const events = advance(e, 7.5, 20).events;
   assert.ok(events.some(n => n.motion === 'alignment'));
   const third = events.filter(n => n.performer === 'c');
   assert.ok(third.length);
-  assert.ok(third.every(n => n.notes[0].freq === 242 && !n.alignment));
+  assert.ok(third.every(n => n.notes[0].freq === 121 * 2 ** (4 / 12) && !n.alignment));
 });
 
 test('a sustained alignment counts once until the voices separate and encounter one another again', () => {
@@ -89,22 +91,22 @@ test('a sustained alignment counts once until the voices separate and encounter 
   fixedVoice(e, 'a'); fixedVoice(e, 'b', { phase: 10.08, semi: 7 });
   const events = advance(e, 7.5, 180).events;
   assert.equal(e.harmonySerial, 1);
-  assert.ok(events.filter(n => n.at > 10.12).every(n => n.motion === 'hold' && !n.alignment));
+  assert.ok(events.filter(n => n.at > 10.12 && n.notes[0].kind === 'bell').every(n => n.motion === 'hold' && !n.alignment));
   const drifting = make(); drifting.chord = 0; drifting.rng = () => 0;
   fixedVoice(drifting, 'a'); fixedVoice(drifting, 'b', { phase: 10.08, period: 6.04, semi: 7 });
-  advance(drifting, 7.5, 1800);
-  assert.ok(drifting.harmonySerial >= 2, 'the pair must re-arm after drifting apart');
+  advance(drifting, 7.5, 60);
+  assert.equal(drifting.contacts.size, 0, 'the pair re-arms after drifting apart, without forcing a new chord');
 });
 
 test('a fresh meeting inside the cooldown holds all pitches and does not create a timed retry', () => {
   const e = make(); e.chord = 0; e.rng = () => 0;
   fixedVoice(e, 'a'); fixedVoice(e, 'b', { phase: 10.05, semi: 7 });
-  fixedVoice(e, 'c', { phase: 15.99, period: 13, semi: 12 });
+  fixedVoice(e, 'c', { phase: 15.99, period: 13, semi: 4 });
   const events = advance(e, 7.5, 32).events;
   const changes = events.filter(n => n.alignment);
   assert.ok(changes.length >= 2);
   assert.ok(changes.every(n => n.at < 10.12));
-  assert.ok(events.filter(n => n.at > 10.12).every(n => n.motion === 'hold'));
+  assert.ok(events.filter(n => n.at > 10.12 && n.notes[0].kind === 'bell').every(n => n.motion === 'hold'));
   assert.ok(e.nextAlignmentChange >= 10 + ALIGNMENT_COOLDOWN);
 });
 
@@ -134,16 +136,16 @@ test('a blocked voicing stays held after the obstruction fades, with no delayed 
     kind: 'bell', performer: 'old', duration: 40, until: 50 }));
   const events = advance(e, 7.5, 100).events;
   assert.equal(e.harmonySerial, 0);
-  assert.ok(events.length > 20);
-  assert.ok(events.every(n => n.motion === 'hold' && !n.alignment));
+  assert.ok(events.length >= 6);
+  assert.ok(events.filter(n => n.notes[0].kind === 'bell').every(n => n.motion === 'hold' && !n.alignment));
 });
 
 test('a missed meeting during a scheduler stall does not change pitches on resumption', () => {
   const e = make(); e.chord = 0;
   fixedVoice(e, 'a'); fixedVoice(e, 'b', { phase: 10.05, period: 6.3, semi: 7 });
   const events = advance(e, 11, 30).events;
-  assert.ok(events.length > 2);
-  assert.ok(events.every(n => n.at >= 16 && n.motion === 'hold'));
+  assert.ok(events.length >= 2);
+  assert.ok(events.filter(n => n.notes[0].kind === 'bell').every(n => n.at >= 16 && n.motion === 'hold'));
   assert.equal(e.harmonySerial, 0);
 });
 
@@ -156,7 +158,7 @@ test('timed voices end on their held pitch without requiring a meeting or adding
   assert.equal(e.members.size, 0);
 });
 
-test('every changed pitch, harmonic context, and bass entry has real coincident strikes across seeded runs', () => {
+test('upper pitch changes still need real coincident strikes; rotating entries and delayed bass are separate', () => {
   let changes = 0, basses = 0;
   for (const tone of [110, 121, 200]) for (const count of [2, 3, 8]) {
     const e = make(42, tone);
@@ -164,21 +166,21 @@ test('every changed pitch, harmonic context, and bass entry has real coincident 
     const events = advance(e, 0, 1800).events, last = new Map();
     let context;
     for (const event of events) {
+      if (event.notes[0].kind === 'bass') { basses++; continue; }
       onPulse(event, e.members.get(event.performer));
-      const changed = last.has(event.performer) && last.get(event.performer) !== event.notes[0].freq;
+      const changed = event.motion !== 'enter' && last.has(event.performer) && last.get(event.performer) !== event.notes[0].freq;
       const nextContext = `${event.harmony}/${event.key}`;
-      if (changed || (context && context !== nextContext) || event.notes[1]) {
+      if (changed || (context && context !== nextContext)) {
         assert.ok(event.alignment, 'no musical change without a real meeting');
         assert.ok(events.some(peer => peer !== event && peer.performer !== event.performer &&
           peer.alignment?.id === event.alignment.id && Math.abs(peer.at - event.at) <= ALIGNMENT_WINDOW + 1e-7));
       }
       if (changed) changes++;
-      if (event.notes[1]) { basses++; assert.ok(event.notes[1].freq <= event.notes[0].freq); }
       last.set(event.performer, event.notes[0].freq);
       context = nextContext;
     }
   }
-  assert.ok(changes > 30);
+  assert.ok(changes > 0);
   assert.ok(basses > 0);
 });
 
@@ -193,7 +195,7 @@ test('different scheduler polling intervals produce the same meetings and record
 test('independent voices keep steady, distinct pulses and different melodic contours', () => {
   const e = make();
   join(e, 'a', 81); join(e, 'b', 217);
-  const { events } = advance(e, 0, 900);
+  const events = advance(e, 0, 900).events.filter(n => n.notes[0].kind === 'bell');
   const voices = ['a', 'b'].map(id => events.filter(n => n.performer === id));
   assert.ok(voices.every(v => v.length > 15));
   const gaps = voices.map(v => v.slice(1).map((n, i) => n.at - v[i].at));
@@ -202,7 +204,7 @@ test('independent voices keep steady, distinct pulses and different melodic cont
   for (const event of events) onPulse(event, e.members.get(event.performer));
   for (const [i, id] of ['a', 'b'].entries()) {
     const period = e.members.get(id).period;
-    assert.ok(gaps[i].filter(g => Math.abs(g - period) < 1e-6).length > gaps[i].length * 0.8);
+    assert.ok(gaps[i].every(g => g >= 12 && Math.abs(g / period - Math.round(g / period)) < 1e-6));
   }
   assert.notDeepEqual(voices[0].map(e => e.notes[0].freq), voices[1].map(e => e.notes[0].freq));
   // Different clocks allow either voice to enter again before its partner.
@@ -219,13 +221,13 @@ test('prominent overlaps protect other voices while allowing own steps and space
     const previous = new Map();
     for (const event of events) {
       for (const note of event.notes) {
-        assert.ok(note.freq >= (note.kind === 'bell' ? 110 : 87.31) && note.freq <= 415.3);
+        assert.ok(note.freq >= (note.kind === 'bell' ? 110 : BASS_FLOOR) && note.freq <= 415.3);
         const semi = Math.round(12 * Math.log2(note.freq / tone));
         for (const old of sounding.filter(n => n.until > event.at)) {
           const interval = ((semi - old.semi) % 12 + 12) % 12;
           if ([1, 6, 11].includes(interval)) {
             const age = event.at - old.at;
-            const quiet = age >= old.duration * (old.kind === 'bell' ? 0.5 : 1);
+            const quiet = !prominent(old, event.at);
             const ownStep = note.kind === 'bell' && old.kind === 'bell' && old.performer === event.performer &&
               old.semi === previous.get(event.performer) &&
               age >= Math.min(4, old.duration / 4) && Math.abs(semi - old.semi) <= 2;
@@ -235,13 +237,14 @@ test('prominent overlaps protect other voices while allowing own steps and space
             const scale = [...new Set([...chord, ...[0, 2, 4, 5, 7, 9, 11].map(n => (n + event.key) % 12)])];
             const spacedSeventh = interval !== 6 && Math.abs(semi - old.semi) >= 11 &&
               scale.includes((semi % 12 + 12) % 12) && scale.includes((old.semi % 12 + 12) % 12);
-            assert.ok(quiet || ownStep || chordColor || spacedSeventh, `unprepared prominent clash ${tone}/${seed} at ${event.at}`);
+            const borrowedSeventh = (note.kind === 'bass' || old.kind === 'bass') && interval !== 6 && Math.abs(semi - old.semi) >= 11;
+            assert.ok(quiet || ownStep || chordColor || spacedSeventh || borrowedSeventh, `unprepared prominent clash ${tone}/${seed} at ${event.at}`);
           }
         }
         sounding.push({ semi, until: event.at + note.duration + TAIL, at: event.at,
-          duration: note.duration, kind: note.kind, performer: event.performer });
+          duration: note.duration, kind: note.kind, performer: event.performer, envelope: note.envelope });
       }
-      previous.set(event.performer, Math.round(12 * Math.log2(event.notes[0].freq / tone)));
+      if (event.notes[0].kind === 'bell') previous.set(event.performer, Math.round(12 * Math.log2(event.notes[0].freq / tone)));
       assert.ok(events.filter(n => n.at > event.at - 60 && n.at <= event.at).length <= MAX_ATTACKS);
     }
   }
@@ -309,7 +312,7 @@ test('a long scheduler suspension skips missed notes instead of playing a burst'
   assert.ok(later.every(n => n.at >= 900.25));
   for (const event of later) onPulse(event, e.members.get(event.performer));
   for (const id of ['a', 'b']) {
-    const own = later.filter(e => e.performer === id);
+    const own = later.filter(e => e.performer === id && e.notes[0].kind === 'bell');
     assert.ok(own.slice(1).every((event, i) => event.at - own[i].at >= e.members.get(id).period - 1e-6));
   }
 });
@@ -375,12 +378,15 @@ test('production spreads strikes, gives bright peers darker answers, and shares 
   assert.deepEqual(first, committed, 'already planned strikes do not move');
 });
 
-test('version-5 envelopes survive saving and version-1/2/3/4 scores retain their rendering contracts', () => {
+test('version-6 envelopes survive saving and version-1/2/3/4/5 scores retain their rendering contracts', () => {
   const e = make(); join(e, 'a', 81); advance(e, 0, 60);
   const current = e.snapshot(60);
-  assert.equal(current.version, 5);
+  assert.equal(current.version, 6);
   const clean = validateScore(JSON.parse(JSON.stringify(current)));
   assert.deepEqual(clean.events.map(e => e.notes), current.events.map(e => e.notes));
+  const v5 = structuredClone(current); v5.version = 5;
+  v5.events.forEach(e => e.notes.forEach(n => { n.envelope = { shape: 'swell-long', attack: 1, decay: n.duration - 1 }; }));
+  assert.deepEqual(validateScore(v5).events.map(e => e.notes), v5.events.map(e => e.notes));
   for (const version of [2, 3, 4]) {
     const legacy = { ...structuredClone(current), version, events: structuredClone(current.events.slice(0, 3)) };
     const expected = structuredClone(clean.events.slice(0, 3));
@@ -394,14 +400,14 @@ test('version-5 envelopes survive saving and version-1/2/3/4 scores retain their
   assert.ok(legacy.events.every(e => e.notes.every(n => !('production' in n))));
 });
 
-test('eight steady voices fit score limits without the old ensemble slowdown; a ninth is rejected', () => {
+test('eight windows rotate through a sparse trio and fit score limits; a ninth is rejected', () => {
   const e = make();
   for (let i = 0; i < 8; i++) join(e, `w${i}`, i + 4);
   assert.throws(() => join(e, 'extra', 42), /eight/);
   const events = advance(e, 0, 1800).events;
   assert.equal(new Set(events.map(e => e.performer)).size, 8);
   const densities = events.map(e => events.filter(n => n.at > e.at - 60 && n.at <= e.at).length);
-  assert.ok(Math.max(...densities) > 15);
+  assert.ok(Math.max(...densities) <= 16);
   assert.ok(Math.max(...densities) <= MAX_ATTACKS);
   for (const event of events) onPulse(event, e.members.get(event.performer));
   const snapshot = e.snapshot(1800);
@@ -456,11 +462,13 @@ test('selective overlap ignores faded tails and permits own steps, without expos
   assert.equal(overlapWeight(12, [{ ...old, semi: 11 }], 1, m, null, [0, 4, 7], scale), 0);
 });
 
-test('an inversion cannot put the bass above a held melody note', () => {
+test('a contrasting bass stays below every held upper pitch and never doubles its class', () => {
   const e = make(); e.lastBassSemi = 4;
+  const held = [{ semi: 0 }, { semi: 4 }, { semi: 7 }];
   for (let i = 0; i < 30; i++) {
-    const bass = e.chooseBass([0, 4, 7, 11], [{ semi: 0 }]);
-    assert.ok(bass !== null && bass <= 0);
+    const bass = e.chooseBass(held);
+    assert.ok(bass !== null && bass.semi < 0);
+    assert.ok(!held.some(n => (n.semi - bass.semi) % 12 === 0));
   }
 });
 

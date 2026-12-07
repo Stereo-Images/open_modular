@@ -1191,8 +1191,9 @@
         // Never schedule an exponential ramp to zero. Even a silent imported
         // note or negligible FM partial has a finite, click-free envelope.
         const safePeak = Math.max(0.0001, peak);
-        ampGain.gain.exponentialRampToValueAtTime(safePeak, time + envelope.attack);
-        if (envelope.shape === "swell-long") {
+        if (envelope.curve === "continuous") ampGain.gain.linearRampToValueAtTime(safePeak, time + envelope.attack);
+        else ampGain.gain.exponentialRampToValueAtTime(safePeak, time + envelope.attack);
+        if (envelope.shape === "swell-long" && envelope.curve !== "continuous") {
           // Rejoin the original decay at its prominence boundary. Delaying
           // the peak must not leave a louder tail after the harmonic planner
           // treats this note as quiet. Pitches and pulse times stay unchanged.
@@ -1238,8 +1239,15 @@
     modGain.gain.linearRampToValueAtTime(0, time + duration);
 
     ampGain.gain.setValueAtTime(0.0001, time);
-    ampGain.gain.exponentialRampToValueAtTime(volume, time + 2.0); 
-    ampGain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    const envelope = planned?.envelope;
+    if (envelope?.shape === "bass-swell") {
+      ampGain.gain.linearRampToValueAtTime(Math.max(0.0001, volume), time + envelope.attack);
+      ampGain.gain.exponentialRampToValueAtTime(0.0001, time + duration - 0.005);
+      ampGain.gain.linearRampToValueAtTime(0, time + duration);
+    } else {
+      ampGain.gain.exponentialRampToValueAtTime(volume, time + 2.0);
+      ampGain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
+    }
 
     lp.type = "lowpass";
     lp.frequency.setValueAtTime(600, time);
@@ -1596,7 +1604,7 @@
           ? planBell(note.freq, time, note.duration, note.volume, note.instability, note.tension, random, spatial)
           : { kind: "bass", freq: note.freq, time, duration: note.duration, volume: note.volume,
               detune: (random() - 0.5) * 8, pan: choosePan(spatial) };
-        if (note.kind === "bell" && note.envelope) planned.envelope = { ...note.envelope };
+        if (note.envelope) planned.envelope = { ...note.envelope };
         // Version-1 scores have no production plan and retain their original sound.
         if (note.production) {
           const { brightness, panStart, panEnd } = note.production;
