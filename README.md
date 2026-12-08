@@ -1,5 +1,7 @@
 # Open Modular
 
+**v0.1.0 · Development release**
+
 *Bells, bass, and quiet organ chords by Aaron Koppel / Stereo Images.*
 
 **[Open](https://stereo-images.github.io/open_modular/)**
