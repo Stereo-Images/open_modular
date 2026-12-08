@@ -230,8 +230,12 @@ test('prominent overlaps protect other voices while allowing own steps and space
             const age = event.at - old.at;
             const quiet = !prominent(old, event.at);
             const ownStep = note.kind === 'bell' && old.kind === 'bell' && old.performer === event.performer &&
-              old.semi === previous.get(event.performer) &&
-              age >= Math.min(4, old.duration / 4) && Math.abs(semi - old.semi) <= 2;
+              age >= Math.min(4, old.duration / 4) && Math.abs(semi - old.semi) <= 2 &&
+              (old.semi === previous.get(event.performer) ||
+                (semi === previous.get(event.performer) && old.stepTargets.has(semi)));
+            // An approved melodic step continues through its own old decay
+            // when that same player repeats the destination pitch.
+            if (ownStep) old.stepTargets.add(semi);
             const chord = CHORDS.find(c => c.name === event.harmony).tones.map(n => (n + event.key) % 12);
             const chordColor = chord.length >= 4 && chord.includes((semi % 12 + 12) % 12) &&
               chord.includes((old.semi % 12 + 12) % 12) && (interval === 6 || Math.abs(semi - old.semi) >= 11);
@@ -247,7 +251,7 @@ test('prominent overlaps protect other voices while allowing own steps and space
         }
         sounding.push({ semi, until: event.at + note.duration + TAIL, at: event.at,
           duration: note.duration, kind: note.kind, performer: event.performer, envelope: note.envelope,
-          roomSeconds: 25, bassChord: event.bass?.chord });
+          roomSeconds: 25, bassChord: event.bass?.chord, stepTargets: new Set() });
       }
       if (event.notes[0].kind === 'bell') previous.set(event.performer, Math.round(12 * Math.log2(event.notes[0].freq / tone)));
       assert.ok(events.filter(n => n.at > event.at - 60 && n.at <= event.at).length <= MAX_ATTACKS);
@@ -383,11 +387,13 @@ test('production spreads strikes, gives bright peers darker answers, and shares 
   assert.deepEqual(first, committed, 'already planned strikes do not move');
 });
 
-test('version-13 envelopes survive saving and version-1 through version-12 scores retain their rendering contracts', () => {
+test('version-14 envelopes survive saving and version-1 through version-13 scores retain their rendering contracts', () => {
   const e = make(); join(e, 'a', 81); advance(e, 0, 60);
   const current = e.snapshot(60);
-  assert.equal(current.version, 13);
+  assert.equal(current.version, 14);
   assert.deepEqual(validateScore(JSON.parse(JSON.stringify(current))).events.map(e => e.notes), current.events.map(e => e.notes));
+  const v13 = require('./fixtures/modular-v13.json');
+  assert.deepEqual(validateScore(v13).events.map(e => e.notes), v13.events.map(e => e.notes));
   const v8 = require('./fixtures/modular-v8.json');
   assert.deepEqual(validateScore(v8).events.map(e => e.notes), v8.events.map(e => e.notes));
   const saved = require('./fixtures/modular-v7.json');

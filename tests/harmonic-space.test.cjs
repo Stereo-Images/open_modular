@@ -131,7 +131,7 @@ test('seeded ensembles remain distinct, sparse, and stable through delayed bass 
       assert.ok(!basses.some(other => other !== bass && other.at > bass.at && other.at < bass.at + Math.max(...bass.notes.map(n => n.duration)) + TAIL));
     }
     const score = e.snapshot(900);
-    assert.equal(score.version, 13);
+    assert.equal(score.version, 14);
     assert.deepEqual(validateScore(JSON.parse(JSON.stringify(score))).events.map(e => e.notes), score.events.map(e => e.notes));
   }
   assert.ok(bassCount > 100);
@@ -179,7 +179,7 @@ test('late joiners wait during a bass bloom and natural endings never cut off th
   assert.ok(endAt >= at + 28 + TAIL);
 });
 
-test('version-13 bass-only scores validate strictly and old bass rendering remains intact', () => {
+test('version-14 bass-only scores validate strictly and old bass rendering remains intact', () => {
   const e = make(3); run(e, 180);
   const score = e.snapshot(180), bass = score.events.find(n => n.notes[0].kind === 'bass');
   assert.ok(bass);

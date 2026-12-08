@@ -4,12 +4,17 @@ const { validateScore } = require('../../modular-core.js');
 
 test.beforeEach(async ({ context }) => {
   await context.addInitScript(() => {
-    window.modularProbe = { contexts: [], messages: [], starts: [], errors: [] };
+    window.modularProbe = { contexts: [], messages: [], starts: [], edges: [], errors: [] };
     window.addEventListener('error', e => modularProbe.errors.push(e.message));
     const NativeContext = window.AudioContext;
     window.AudioContext = new Proxy(NativeContext, {
       construct(Target, args) { const ctx = new Target(...args); modularProbe.contexts.push(ctx); return ctx; }
     });
+    const connect = AudioNode.prototype.connect;
+    AudioNode.prototype.connect = function(destination, ...args) {
+      modularProbe.edges.push({ source: this, destination });
+      return connect.call(this, destination, ...args);
+    };
     const start = OscillatorNode.prototype.start;
     OscillatorNode.prototype.start = function(time) {
       if (this.frequency.value > 10) modularProbe.starts.push({ time, frequency: this.frequency.value });
@@ -43,6 +48,50 @@ async function open(page, room) {
   await expect(page.locator('#modularPlay')).toBeEnabled();
 }
 async function scoreControls(page) { await page.locator('.modular-scores').evaluate(e => e.open = true); }
+
+test('four windows each render their own distinct bell once, with contrasting envelopes and one audible output', async ({ context }) => {
+  const pages = [];
+  for (let i = 0; i < 4; i++) {
+    const page = await context.newPage();
+    await open(page, 'distinct-output');
+    await page.locator('#modularPlay').click();
+    await expect(page.locator('#ensembleStatus')).toHaveText(`${i + 1} ${i ? 'voices' : 'voice'} · 121 Hz`);
+    pages.push(page);
+  }
+  const firstNotes = [];
+  for (const page of pages) {
+    await expect.poll(() => page.evaluate(() => modularProbe.starts.length), { timeout: 10000 }).toBeGreaterThan(0);
+    const result = await page.evaluate(() => {
+      const p = modularProbe, id = p.messages.find(m => m.type === 'ready').id;
+      const event = p.messages.find(m => m.type === 'event' && m.event.performer === id && m.event.notes[0].kind === 'bell').event;
+      const first = p.starts.filter(n => Math.abs(n.time - p.starts[0].time) < 1e-6);
+      const direct = p.edges.filter(e => e.destination === p.contexts[0].destination);
+      const recording = p.edges.filter(e => e.destination.stream?.getAudioTracks);
+      return { event, partials: 2 + Math.floor(OpenModular.random(event.seed)() * 2),
+        first, direct: direct.length, recording: recording.length,
+        sharedMix: direct[0].source === recording[0].source,
+        recordingActive: recording[0].destination.stream.active };
+    });
+    expect(result.direct).toBe(1);
+    expect(result.recording).toBe(1);
+    expect(result.sharedMix && result.recordingActive).toBe(true);
+    await expect(page.locator('audio')).toHaveCount(0);
+    expect(result.first.length).toBe(result.partials * 2);
+    expect(result.first.filter(n => Math.abs(n.frequency - result.event.notes[0].freq) < 2).length).toBe(result.partials);
+    firstNotes.push(result.event);
+  }
+  expect(new Set(firstNotes.map(e => ((Math.round(12 * Math.log2(e.notes[0].freq / 121)) % 12) + 12) % 12)).size).toBe(4);
+  for (let i = 0; i < firstNotes.length; i++) for (let j = 0; j < i; j++) {
+    const a = firstNotes[i], b = firstNotes[j];
+    if (Math.abs(a.at - b.at) > 5) continue;
+    const x = a.notes[0].envelope, y = b.notes[0].envelope;
+    if (x.shape === y.shape) {
+      expect(x.shape).toBe('swell-long');
+      expect(Math.abs(x.attack - y.attack)).toBeGreaterThanOrEqual(1 - 1e-9);
+    }
+  }
+  for (const page of pages) await page.locator('#modularStop').click();
+});
 
 test('repeated Open clicks launch distinct silent players in one room and keep the launcher available', async ({ page }) => {
   await page.goto('/?room=launcher-ensemble');

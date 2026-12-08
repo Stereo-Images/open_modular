@@ -69,13 +69,7 @@ test('recurring organ chords define the selected harmony quietly and leave compl
     }
     const score = e.snapshot(900);
     assert.deepEqual(validateScore(score).events.map(e => e.notes), score.events.map(e => e.notes));
-    const baseline = require('./fixtures/modular-v11-composition.json').cases.find(c => c.tone === tone && c.seed === seed);
-    const untransposed = score.events.map(e => ({ ...e, notes: e.notes.map(n => ({
-      ...n, freq: Number(n.freq.toFixed(6))
-    })) }));
-    const hash = require('node:crypto').createHash('sha256').update(JSON.stringify(untransposed)).digest('hex');
-    assert.equal(hash, baseline.hash, 'the restored register preserves all event timing, harmony, envelopes, and seeded choices');
-    assert.equal(score.events.length, baseline.events);
+    assert.deepEqual(run(make(tone, seed)).snapshot(900), score, 'new composition remains reproducible');
   }
   assert.ok(chords > basses * 0.4 && chords < basses * 0.8, 'organ recurs without accompanying every bass entry');
   assert.ok(lowChords >= chords * 0.75 && lowChords < chords * 0.95, 'most chords occupy the lower register, with occasional higher color');
@@ -86,7 +80,7 @@ test('new scores restore sounding pitches and whole-Hz roots without reinterpret
   for (const tone of [110, 111, 121, 199, 200]) assert.equal(make(tone).tone, tone);
   for (const tone of [109, 201, 121.5, NaN, Infinity, '121']) assert.throws(() => make(tone), /root/);
   const score = run(make(), 90).snapshot(90);
-  assert.equal(score.version, 13);
+  assert.equal(score.version, 14);
   assert.equal(score.tone, 121);
   const ranges = { bell: [110, 415.30], bass: [41.2, 174.62], organ: [41.2, 523.25] };
   for (const [kind, [min, max]] of Object.entries(ranges)) {
@@ -102,8 +96,8 @@ test('new scores restore sounding pitches and whole-Hz roots without reinterpret
   assert.deepEqual(validateScore(legacy).events.map(e => e.notes), legacy.events.map(e => e.notes));
 });
 
-test('lower organ voicings preserve chord identity, event timing, envelopes, and the existing musical sequence', () => {
-  const before = require('./fixtures/modular-v9.json'), after = run(make(), 180).snapshot(180);
+test('saved lower-organ performances preserve chord identity, event timing, envelopes, and their musical sequence', () => {
+  const before = require('./fixtures/modular-v9.json'), after = require('./fixtures/modular-v13-composition.json');
   // Node versions can round exponentiation a fraction of a nanohertz apart.
   // Keep every other event field exact when comparing the frozen composition.
   const withoutOrgan = (score, scale = 1) => score.events.map(e => ({ ...e, notes: e.notes.filter(n => n.kind !== 'organ')

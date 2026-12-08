@@ -17,7 +17,7 @@ test('restored ensemble retains organ air, filtered E1 fundamentals, headroom, a
     duration: 55, volume: 0.0125, tension: 0, instability: 0,
     production: { brightness: 0.2, panStart: -0.35 + i * 0.7 / 3, panEnd: -0.35 + i * 0.7 / 3 },
     envelope: { shape: 'organ-pad', attack: 10, hold: 18, decay: 27 } }));
-  const score = { format: 'open-modular', version: 13, seed: 42, tone: 121, events: [
+  const score = { format: 'open-modular', version: 14, seed: 42, tone: 121, events: [
     // A silent bass isolates the quiet organ's measured rise and held chord.
     { time: 2, performer: 'a', seed: 81, notes: [bass(0), ...organ] },
     { time: 40, performer: 'a', seed: 67, notes: [bass(0.22)] }

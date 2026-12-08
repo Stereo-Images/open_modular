@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 13;
+  const VERSION = 14;
   const MAX_MEMBERS = 8;
   const MAX_UPPER_VOICES = 4;
   const MAX_BELL_ATTACKS = 15;
@@ -23,6 +23,7 @@
   const ALIGNMENT_WINDOW = 0.12;
   const ALIGNMENT_RELEASE = 0.24;
   const ALIGNMENT_COOLDOWN = 20;
+  const ENVELOPE_CONTRAST_WINDOW = 5;
   const roomSeconds = version => version >= 8 ? 25 : 10;
   const roomProfile = version => version >= 9 ? "spectral" : "classic";
   const TAIL = roomSeconds(VERSION) + 0.465;
@@ -74,12 +75,32 @@
   }
   // Seconds. A per-event stream keeps envelope draws out of composition,
   // FM, timing, and production; replay never depends on other rendered events.
-  function bellEnvelope(seed, duration) {
+  function bellEnvelope(seed, duration, neighbors = []) {
     const rng = random((seed ^ 0x454E5650) >>> 0);
     const shapeDraw = rng();
-    const shape = shapeDraw < 0.4 ? "original" : shapeDraw < 0.6 ? "swell-short" : "swell-long";
+    // Nearby players keep different gestures. Two long swells can coexist,
+    // but their rises differ by at least one second. Sample uniformly over
+    // the remaining attack intervals; never redraw from musical streams.
+    let intervals = [[1, 5]];
+    for (const env of neighbors.filter(e => e.shape === "swell-long")) {
+      const low = env.attack - 1, high = env.attack + 1;
+      intervals = intervals.flatMap(([a, b]) => high <= a || low >= b ? [[a, b]] :
+        [[a, Math.min(b, low)], [Math.max(a, high), b]].filter(([x, y]) => y > x));
+    }
+    const shapes = [
+      { value: "original", weight: 0.4 }, { value: "swell-short", weight: 0.2 },
+      { value: "swell-long", weight: 0.4 }
+    ].filter(s => s.value === "swell-long" ? intervals.length : !neighbors.some(e => e.shape === s.value));
+    const shape = choose(shapes, () => shapeDraw);
     const attackDraw = rng(), decayDraw = rng();
-    const attack = shape === "original" ? 0.01 : 1 + attackDraw * 4;
+    let attack = shape === "original" ? 0.01 : 1 + attackDraw * 4;
+    if (shape === "swell-long") {
+      let offset = attackDraw * intervals.reduce((total, [a, b]) => total + b - a, 0);
+      for (const [a, b] of intervals) {
+        if (offset <= b - a) { attack = a + offset; break; }
+        offset -= b - a;
+      }
+    }
     const decay = shape === "swell-short" ? 0.05 + decayDraw * 0.95 : duration - attack;
     return { shape, attack, decay, ...(shape !== "original" ? { curve: "continuous" } : {}) };
   }
@@ -360,11 +381,14 @@
       const bass = this.sounding.find(n => n.kind === "bass" && n.until > at);
       const peers = this.activeUpper().filter(m => m.id !== member.id &&
         this.sounding.some(n => n.performer === m.id && n.kind === "bell" && prominent(n, at)));
+      // A pitch remains owned through its complete decay and room tail,
+      // including after that player changes pitch, finishes, or leaves.
+      const reserved = this.sounding.filter(n => n.kind === "bell" && n.performer !== member.id && n.until > at);
       const options = [];
       for (let semi = -12; semi <= 24; semi++) {
         const freq = this.tone * Math.pow(2, semi / 12);
         if (freq < BELL_FLOOR || freq > BELL_CEILING || (bass && semi < bass.semi) ||
-            !scale.includes(pc(semi)) || others.some(n => pc(n.semi) === pc(semi)) ||
+            !scale.includes(pc(semi)) || [...others, ...reserved].some(n => pc(n.semi) === pc(semi)) ||
             !compatible(semi, others, tones, scale)) continue;
         const upper = [...others, { semi }];
         const roots = others.length ? this.bassOptions(upper, at, false, key).filter(o => !o.value.borrowed) : [];
@@ -643,7 +667,9 @@
         seed: Math.floor(member.rng() * 4294967296), notes, ending: wantsEnd,
         harmony: CHORDS[this.chord].name, key: this.key, inversion: this.inversion,
         motion: previous === null ? "enter" : semi === previous ? "hold" : "alignment" };
-      notes[0].envelope = bellEnvelope(event.seed, duration);
+      const neighbors = this.sounding.filter(n => n.kind === "bell" && n.performer !== member.id &&
+        n.at <= at && at - n.at <= ENVELOPE_CONTRAST_WINDOW).map(n => n.envelope);
+      notes[0].envelope = bellEnvelope(event.seed, duration, neighbors);
       const env = notes[0].envelope;
       // Quick fades keep their compact synthesis window; long sounds carry
       // across several pulses instead of imposing a longer wait for a strike.
@@ -747,7 +773,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -813,7 +839,7 @@
     });
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
-  const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, clock, random, bellEnvelope,
+  const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
     melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
