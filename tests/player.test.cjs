@@ -41,6 +41,7 @@ function harness(source = fs.readFileSync(path.join(__dirname, '../player.js'), 
     createGain() { return this.node('gain'); }
     createStereoPanner() { const n = this.node('panner'); n.pan = param(); return n; }
     createOscillator() { return this.node('oscillator'); }
+    createBufferSource() { return this.node('bufferSource'); }
     createBiquadFilter() { return this.node('filter'); }
     createConvolver() { return this.node('convolver'); }
     createDelay() { return this.node('delay'); }
@@ -408,7 +409,7 @@ test('organ registration, phasing, envelopes, and E1 bass share live/replay/expo
   event.notes[0].freq = 41.2;
   const score = { format: 'open-modular', version: 10, seed: 42, tone: 110, events: [{ ...event, time: 0 }] };
   const live = modularAudioHarness(), replay = modularAudioHarness();
-  await live.sandbox.OpenModularAudio.start(42);
+  await live.sandbox.OpenModularAudio.start(42, 10);
   live.sandbox.OpenModularAudio.schedule({ ...event, at: 2.5 });
   await replay.sandbox.OpenModularAudio.replay(score);
   const pending = replay.sandbox.OpenModularAudio.export(score), offline = replay.contexts[1];
@@ -454,6 +455,90 @@ test('organ registration, phasing, envelopes, and E1 bass share live/replay/expo
   assert.equal(live.api.state().nodes, 0);
 });
 
+test('organ flange, 40% filter motion, and wet-only air match live/replay/export and finish cleanly', async () => {
+  const saved = require('./fixtures/modular-v10.json');
+  const event = { ...structuredClone(saved.events.find(e => e.notes.length > 1)), time: 0 };
+  const score = { ...saved, version: 11, events: [event] };
+  const live = modularAudioHarness(), replay = modularAudioHarness();
+  await live.sandbox.OpenModularAudio.start(score.seed);
+  assert.ok(live.sandbox.OpenModularAudio.schedule({ ...event, at: 2.5 }));
+  await replay.sandbox.OpenModularAudio.replay(score);
+  const pending = replay.sandbox.OpenModularAudio.export(score), offline = replay.contexts[1];
+  assert.deepEqual(voiceControls(live.contexts[0], 2.5), voiceControls(offline));
+  assert.deepEqual(voiceControls(replay.contexts[0], replay.api.state().bus.origin), voiceControls(offline));
+  const hash = x => require('node:crypto').createHash('sha256').update(x).digest('hex');
+  const controls = (ctx, origin = 0) => ({
+    lfos: ctx.nodes.filter(n => n.kind === 'oscillator' && n.connections.some(g =>
+      [0.003, 1500].includes(Math.abs(g.gain.value)))).map(n => ({ rate: n.frequency.value,
+      depth: n.connections[0].gain.value, fanout: n.connections[0].connections.length,
+      start: Math.round((n.startTime - origin) * 1e8), stop: Math.round((n.stopTime - origin) * 1e8) })),
+    noise: ctx.nodes.filter(n => n.kind === 'bufferSource').map(n => ({ loop: n.loop,
+      rate: n.buffer.sampleRate, samples: hash(Buffer.from(n.buffer.getChannelData(0).buffer)),
+      start: Math.round((n.startTime - origin) * 1e8), stop: Math.round((n.stopTime - origin) * 1e8) }))
+  });
+  const expected = controls(offline), count = event.notes.length - 1;
+  assert.deepEqual(controls(live.contexts[0], 2.5), expected);
+  assert.deepEqual(controls(replay.contexts[0], replay.api.state().bus.origin), expected);
+  assert.equal(expected.noise.length, count);
+  assert.equal(new Set(expected.noise.map(n => n.samples)).size, count, 'independent seeded breath for each organ tone');
+  assert.ok(expected.noise.every(n => n.loop && n.rate === 44100));
+  for (const lfo of expected.lfos) {
+    assert.equal(lfo.fanout, 2, 'tonal and wet-only breath paths share the movement');
+    const period = 1 / lfo.rate;
+    assert.ok(Math.abs(lfo.depth) === 0.003 ? period >= 180 && period <= 300 : period >= 100 && period <= 180);
+  }
+  const delays = offline.nodes.filter(n => n.kind === 'delay' && n.delayTime.value === 0.005);
+  assert.equal(delays.length, count * 2);
+  assert.ok(delays.every(n => n.connections[0].gain.value === 0.25));
+  const sweeps = offline.nodes.filter(n => n.kind === 'filter' && n.frequency.value === 900);
+  assert.equal(sweeps.length, count * 2);
+  assert.ok(sweeps.every(n => n.type === 'lowpass' && n.Q.value === 0.55 && n.connections[0].gain.value === 0.4));
+  const shelves = offline.nodes.filter(n => n.kind === 'filter' && n.type === 'highshelf');
+  assert.equal(shelves.length, count);
+  assert.ok(shelves.every(n => n.frequency.value === 1800 && n.gain.value === 6));
+  const reachable = (node, target, seen = new Set()) => {
+    if (node === target) return true;
+    if (seen.has(node) || node.kind === 'convolver') return false;
+    seen.add(node);
+    return (node.connections || []).some(next => reachable(next, target, seen));
+  };
+  const sources = live.contexts[0].nodes.filter(n => n.kind === 'bufferSource');
+  const bus = live.api.state().bus;
+  for (const source of sources) {
+    assert.ok(reachable(source, bus.reverbSend));
+    assert.ok(!reachable(source, bus.masterGain), 'breath has no route to the listener that bypasses convolution');
+    assert.equal(source.stopTime, 2.5 + event.notes[1].duration);
+  }
+  const duration = event.notes[1].duration;
+  live.advance(2.5 + duration + 0.04);
+  assert.ok(sources.every(n => !n.disconnected), 'preserve the short flange and filter settling tail');
+  live.advance(0.4);
+  assert.ok(sources.every(n => n.disconnected));
+  offline.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+  await pending;
+  assert.ok(delays.every(n => n.disconnected));
+  replay.advance(duration + 26);
+  assert.equal(replay.api.state().nodes, 0);
+  live.sandbox.OpenModularAudio.stop(); live.advance(0.2);
+  assert.equal(live.api.state().nodes, 0);
+});
+
+test('failed organ air allocation disconnects its complete partial graph', async () => {
+  const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
+  await audio.start(42);
+  const ctx = h.contexts[0], count = ctx.nodes.length, active = h.api.state().nodes;
+  const createBuffer = ctx.createBuffer;
+  ctx.createBuffer = function(channels, ...args) {
+    if (channels === 1) throw Error('test breath allocation');
+    return createBuffer.call(this, channels, ...args);
+  };
+  const note = require('./fixtures/modular-v10.json').events.find(e => e.notes.length > 1).notes[1];
+  assert.throws(() => audio.schedule({ at: 2, seed: 81, notes: [note] }), /test breath allocation/);
+  assert.ok(ctx.nodes.slice(count).every(n => n.disconnected));
+  assert.equal(h.api.state().nodes, active);
+  audio.stop(); h.advance(0.2);
+});
+
 test('current bells restore intermediate FM depth, filtering, and pitch spread without changing older timbres', async () => {
   const score = { format: 'open-modular', version: 8, seed: 42, tone: 121,
     events: [{ time: 0, performer: 'a', seed: 81, notes: [{ kind: 'bell', freq: 200, duration: 30,
@@ -496,7 +581,7 @@ test('most current bell strikes retain inharmonic ratios, with occasional rounde
   audio.stop(); h.advance(0.2);
 });
 
-for (const version of [8, 9]) test(`a frozen version-${version} performance retains every voice control and both room channels`, async () => {
+for (const version of [8, 9, 10]) test(`a frozen version-${version} performance retains every voice control and both room channels`, async () => {
   const hash = x => require('node:crypto').createHash('sha256').update(x).digest('hex');
   const expected = require(`./fixtures/modular-v${version}-audio.json`);
   const h = modularAudioHarness();

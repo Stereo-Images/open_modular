@@ -1,8 +1,8 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 
-test('lower quieter organ, E1 bass, and resonant bells render repeatably with spectral tails and overlap headroom', async ({ page }) => {
-  test.setTimeout(120000);
+test('organ flange, moving filter, and bright reverberant air render repeatably with overlap headroom', async ({ page }) => {
+  test.setTimeout(180000);
   const bass = volume => ({ kind: 'bass', freq: 41.2034446141, duration: 28, volume,
     tension: 0, instability: 0, production: { brightness: 0.2, panStart: 0, panEnd: 0 },
     envelope: { shape: 'bass-swell', attack: 4, decay: 24 } });
@@ -10,7 +10,7 @@ test('lower quieter organ, E1 bass, and resonant bells render repeatably with sp
     duration: 55, volume: 0.0125, tension: 0, instability: 0,
     production: { brightness: 0.2, panStart: -0.35 + i * 0.7 / 3, panEnd: -0.35 + i * 0.7 / 3 },
     envelope: { shape: 'organ-pad', attack: 10, hold: 18, decay: 27 } }));
-  const score = { format: 'open-modular', version: 10, seed: 42, tone: 121, events: [
+  const score = { format: 'open-modular', version: 11, seed: 42, tone: 121, events: [
     // A silent bass isolates the quiet organ's measured rise and held chord.
     { time: 2, performer: 'a', seed: 81, notes: [bass(0), ...organ] },
     { time: 40, performer: 'a', seed: 67, notes: [bass(0.22)] }
@@ -24,15 +24,16 @@ test('lower quieter organ, E1 bass, and resonant bells render repeatably with sp
   });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
-  const render = async () => {
+  const render = async (input = score) => {
     await page.goto('/modular.html?room=organ-render');
     await expect(page.locator('#modularPlay')).toBeEnabled();
     await page.getByText('Keep a performance', { exact: true }).click();
-    await page.locator('#loadScore').setInputFiles({ name: 'organ.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(score)) });
+    await page.locator('#loadScore').setInputFiles({ name: 'organ.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(input)) });
     const download = page.waitForEvent('download');
     await page.locator('#exportScore').click();
     return fs.readFile(await (await download).path());
   };
+  const before = await render({ ...score, version: 10, events: [score.events[0]] });
   const wav = await render(), again = await render(), rate = wav.readUInt32LE(24);
   expect(again.length).toBe(wav.length);
   let peak = 0, maxDifference = 0, error = 0, energy = 0;
@@ -51,11 +52,32 @@ test('lower quieter organ, E1 bass, and resonant bells render repeatably with sp
   };
   const measurements = { rise: rms(2.1, 2.5), organ: rms(20, 24), held: rms(27, 29),
     fullEnsemble: rms(44.1, 45), tail: rms(duration - 0.25, duration - 0.001), peak, maxDifference, duration };
+  // A two-pole 2 kHz high-pass isolates the air above this low organ's six
+  // harmonics. Process from zero so the analysis filter settles before 20 s.
+  const airRms = audio => {
+    const w = 2 * Math.PI * 2000 / rate, c = Math.cos(w), alpha = Math.sin(w) / Math.SQRT2;
+    const b0 = (1 + c) / (2 * (1 + alpha)), b1 = -2 * b0, b2 = b0;
+    const a1 = -2 * c / (1 + alpha), a2 = (1 - alpha) / (1 + alpha);
+    let energy = 0, samples = 0;
+    for (let ch = 0; ch < 2; ch++) {
+      let x1 = 0, x2 = 0, y1 = 0, y2 = 0;
+      for (let i = 0; i < 24 * rate; i++) {
+        const x = audio.readInt16LE(44 + i * 4 + ch * 2);
+        const y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2;
+        x2 = x1; x1 = x; y2 = y1; y1 = y;
+        if (i >= 20 * rate) { energy += y * y; samples++; }
+      }
+    }
+    return Math.sqrt(energy / samples);
+  };
+  measurements.airBefore = airRms(before); measurements.airNow = airRms(wav);
   console.log('Organ and spectral-room PCM', measurements);
   expect(measurements.organ).toBeGreaterThan(10);
   expect(measurements.organ).toBeGreaterThan(measurements.rise * 5);
   expect(measurements.held).toBeGreaterThan(measurements.organ * 0.4);
   expect(measurements.organ).toBeLessThan(measurements.fullEnsemble * 0.5);
+  expect(measurements.airNow).toBeGreaterThan(Math.max(2, measurements.airBefore * 4));
+  expect(measurements.airNow).toBeLessThan(measurements.organ * 0.25);
   expect(duration).toBeGreaterThanOrEqual(86 + 25.465);
   expect(measurements.tail).toBeLessThan(2);
   expect(peak).toBeLessThan(32767);
