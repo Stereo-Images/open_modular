@@ -3,9 +3,10 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 6;
+  const VERSION = 7;
   const MAX_MEMBERS = 8;
-  const MAX_UPPER_VOICES = 3;
+  const MAX_UPPER_VOICES = 4;
+  const MAX_BELL_ATTACKS = 15;
   const BASS_FLOOR = 65.41;
   const SCORE_SECONDS = 1800;
   const MIN_BPM = 60 / 15.5;
@@ -27,7 +28,28 @@
     { name: "ii7", tones: [2, 5, 9, 0] },
     { name: "vi7", tones: [9, 0, 4, 7] },
     { name: "V7", tones: [7, 11, 2, 5] },
-    { name: "V7/vi", tones: [4, 8, 11, 2] }
+    { name: "V7/vi", tones: [4, 8, 11, 2] },
+    { name: "Imaj9", tones: [0, 4, 7, 11, 2] },
+    { name: "IVmaj9", tones: [5, 9, 0, 4, 7] },
+    { name: "ii9", tones: [2, 5, 9, 0, 4] },
+    { name: "vi9", tones: [9, 0, 4, 7, 11] },
+    { name: "I6/9", tones: [0, 4, 7, 9, 2] },
+    { name: "IV6/9", tones: [5, 9, 0, 2, 7] },
+    { name: "V9sus4", tones: [7, 0, 2, 5, 9] },
+    { name: "V13", tones: [7, 11, 2, 5, 9, 4] },
+    { name: "IVmaj9#11", tones: [5, 9, 0, 4, 7, 11] }
+  ];
+  // Upper intervals above a possible bass root, with optional omissions.
+  // These are chord families, not labels claiming every extension is present.
+  const BASS_FAMILIES = [
+    { name: "maj9", tones: [2, 4, 7, 11], color: [2, 11], weight: 1.4 },
+    { name: "m9", tones: [2, 3, 7, 10], color: [2, 10], weight: 1.4 },
+    { name: "6/9", tones: [2, 4, 7, 9], color: [2, 9], weight: 1.15 },
+    { name: "9sus4", tones: [2, 5, 7, 10], color: [2, 10], weight: 1.1 },
+    { name: "m11", tones: [2, 3, 5, 7, 10], color: [2, 5, 10], weight: 1 },
+    { name: "13sus4", tones: [2, 5, 7, 9, 10], color: [2, 9, 10], weight: 0.9 },
+    { name: "13", tones: [2, 4, 7, 9, 10], color: [2, 9, 10], weight: 0.8 },
+    { name: "maj9#11", tones: [2, 4, 6, 7, 11], color: [2, 6, 11], weight: 0.65 }
   ];
   const pc = n => ((n % 12) + 12) % 12;
   const clamp = (n, min, max) => Math.max(min, Math.min(max, n));
@@ -165,12 +187,16 @@
       this.rng = random(this.seed);
       this.bassRng = random((this.seed ^ 0xBA550) >>> 0);
       this.rotationRng = random((this.seed ^ 0x524F5441) >>> 0);
+      this.textureRng = random((this.seed ^ 0x54455854) >>> 0);
+      this.textureLimit = MAX_UPPER_VOICES;
+      this.nextTexture = now + 90 + this.textureRng() * 45;
       this.members = new Map();
       this.events = [];
       this.sounding = [];
       this.attacks = [];
       this.sequence = 0;
-      this.chord = this.rng() < 0.5 ? 0 : 3;
+      const initialHarmony = this.rng() < 0.5 ? "Imaj9" : "vi9";
+      this.chord = CHORDS.findIndex(c => c.name === initialHarmony);
       this.key = 0;
       this.harmonySerial = 0;
       this.contacts = new Map();
@@ -195,7 +221,7 @@
       const timingRng = random((seed ^ 0x54494D45) >>> 0);
       const period = 60 / (MIN_BPM + timingRng() * (MAX_BPM - MIN_BPM));
       const phase = now + 2.5 + timingRng() * 3;
-      const active = this.occupiedUpper(now).size < MAX_UPPER_VOICES && now >= this.bassLockUntil;
+      const active = this.occupiedUpper(now).size < this.textureLimit && now >= this.bassLockUntil;
       this.members.set(id, {
         id, seed: seed >>> 0, length, rng, period, phase, pulse: 0,
         melodyRng: random((seed ^ 0x4D454C) >>> 0), cadence: null,
@@ -224,6 +250,9 @@
       this.voicingChanged(now);
     }
     activeUpper() { return [...this.members.values()].filter(m => m.active && !m.ending); }
+    upperTarget() {
+      return Math.min(this.textureLimit, [...this.members.values()].filter(m => !m.ending).length);
+    }
     occupiedUpper(at) {
       return new Set([...this.activeUpper().map(m => m.id),
         ...this.sounding.filter(n => n.kind === "bell" && n.until > at).map(n => n.performer)]);
@@ -233,7 +262,7 @@
     }
     voicingChanged(at) {
       this.lastUpperChange = Math.max(at, this.lastUpperChange);
-      const target = Math.min(MAX_UPPER_VOICES, [...this.members.values()].filter(m => !m.ending).length);
+      const target = this.upperTarget();
       this.bassDue = target >= 2 && this.heldUpper().length === target
         ? Math.max(this.lastUpperChange + 15 + this.bassRng() * 10, this.bassRestUntil) : Infinity;
     }
@@ -241,18 +270,36 @@
       if (at < this.bassLockUntil) return;
       const waiting = () => [...this.members.values()].filter(m => !m.active && !m.ending)
         .sort((a, b) => a.restSince - b.restSince || a.id.localeCompare(b.id));
-      const active = this.activeUpper();
-      if (waiting().length && active.length === MAX_UPPER_VOICES && at >= this.nextRotation) {
-        const outgoing = active.sort((a, b) => a.activeSince - b.activeSince || a.id.localeCompare(b.id))[0];
+      const retire = () => {
+        const outgoing = this.activeUpper().sort((a, b) => a.activeSince - b.activeSince || a.id.localeCompare(b.id))[0];
         outgoing.active = false;
         outgoing.lastSemi = null;
         outgoing.restSince = at;
+        return Math.max(at, ...this.sounding.filter(n => n.kind === "bell" && n.performer === outgoing.id).map(n => n.until));
+      };
+      let textureChanged = false;
+      if (at >= this.nextTexture) {
+        const count = [...this.members.values()].filter(m => !m.ending).length;
+        const previousLimit = this.textureLimit;
+        this.textureLimit = this.textureLimit < MAX_UPPER_VOICES || count < 3 ? MAX_UPPER_VOICES
+          : count === 3 ? 2 : this.textureRng() < 0.5 ? 2 : 3;
+        let settled = at;
+        while (this.activeUpper().length > this.upperTarget()) settled = Math.max(settled, retire());
+        // A thin passage gets its full duration after the outgoing room tails.
+        this.nextTexture = settled + (this.textureLimit < MAX_UPPER_VOICES
+          ? 40 + this.textureRng() * 30 : 90 + this.textureRng() * 45);
+        this.nextRotation = this.textureLimit < MAX_UPPER_VOICES ? this.nextTexture : at + 60 + this.rotationRng() * 30;
+        textureChanged = previousLimit !== this.textureLimit;
+        if (textureChanged) this.voicingChanged(settled);
+      }
+      if (!textureChanged && waiting().length && this.activeUpper().length === this.upperTarget() && at >= this.nextRotation) {
+        retire();
         this.nextRotation = at + 60 + this.rotationRng() * 30;
         this.voicingChanged(at);
       }
       // An outgoing voice's complete dry sound and room tail retain its slot.
       // A waiting player enters only after that slot is actually quiet.
-      while (waiting().length && this.occupiedUpper(at).size < MAX_UPPER_VOICES) {
+      while (waiting().length && this.occupiedUpper(at).size < this.upperTarget()) {
         const member = waiting()[0];
         member.active = true;
         member.activeSince = at;
@@ -299,23 +346,49 @@
         if (freq < 110 || freq > 415.30 || (bass && semi < bass.semi) ||
             !scale.includes(pc(semi)) || others.some(n => pc(n.semi) === pc(semi)) ||
             !compatible(semi, others, tones, scale)) continue;
-        // Prefer an upper shell that admits genuinely different bass roots,
-        // rather than forcing a single inversion for minutes at a time.
-        const rootChoices = others.length ? new Set(this.bassOptions([...others, { semi }], at, false, key)
-          .filter(o => !o.value.borrowed).map(o => pc(o.value.semi))).size : 0;
+        const upper = [...others, { semi }];
+        const roots = others.length ? this.bassOptions(upper, at, false, key).filter(o => !o.value.borrowed) : [];
+        // Look ahead to a complete quartet while the first notes are chosen.
+        // This leaves a usable extension and bass root for the fourth player.
+        const expandable = roots.filter(o => this.canCompleteUpper(upper, MAX_UPPER_VOICES, tones, scale, o.value));
+        const rootChoices = new Set(roots.map(o => pc(o.value.semi))).size;
         const overlap = overlapWeight(semi, this.sounding, at, member, null, tones, scale);
         if (!overlap) continue;
         const register = Math.abs(12 * Math.log2(freq / role.center));
         let weight = Math.exp(-Math.abs(semi - target) / 1.25) * Math.exp(-register / 18) * overlap;
         weight *= voiceLeadingWeight(member, semi, peers, tones, member.lastHarmony !== this.harmonySerial);
         if (tones.includes(pc(semi))) weight *= member.step % 16 >= 13 ? 1.5 : 1.1;
+        if (tones.length >= 5 && tones.slice(3).includes(pc(semi))) weight *= 1.6;
         if (semi === member.lastSemi) weight *= 0.7;
-        options.push({ value: semi, weight, rootChoices });
+        options.push({ value: semi, weight, rootChoices, expandable: expandable.length });
       }
       if (!options.length) return null;
-      const flexible = options.filter(o => o.rootChoices >= 2);
-      const choices = flexible.length ? flexible : options;
-      return choices.some(o => o.value === target) ? target : choose(choices, member.rng);
+      const expandable = options.filter(o => o.expandable);
+      const rooted = options.filter(o => o.rootChoices);
+      const viable = expandable.length ? expandable : rooted.length ? rooted : options;
+      const flexible = viable.filter(o => o.rootChoices >= 2);
+      const choices = flexible.length ? flexible : viable;
+      return choose(choices, member.rng);
+    }
+    canCompleteUpper(held, target, chord, scale, bass) {
+      if (held.length >= target) return true;
+      const pool = [];
+      for (let semi = -12; semi <= 24; semi++) {
+        const freq = this.tone * 2 ** (semi / 12), distance = semi - bass.semi;
+        if (freq >= 110 && freq <= 415.30 && distance > 0 && scale.includes(pc(semi)) &&
+            bass.tones.includes(pc(distance)) && (pc(distance) !== 11 || distance >= 11) &&
+            (pc(distance) !== 6 || distance >= 18)) pool.push({ semi });
+      }
+      const complete = (notes, start) => {
+        if (notes.length >= target) return true;
+        for (let i = start; i < pool.length; i++) {
+          const n = pool[i];
+          if (!notes.some(old => pc(old.semi) === pc(n.semi)) && compatible(n.semi, notes, chord, scale) &&
+              complete([...notes, n], i + 1)) return true;
+        }
+        return false;
+      };
+      return complete(held, 0);
     }
     releaseContacts(entries) {
       for (const [pair, ids] of this.contacts) {
@@ -358,7 +431,8 @@
         if (fixed.some(semi => !palette.scale.includes(pc(semi)))) return null;
         const shared = current.filter(n => palette.chord.includes(n)).length;
         const fit = recent.length ? recent.filter(n => palette.chord.includes(n)).length / recent.length : 0;
-        const color = c.name.startsWith("V") ? 0.15 : c.tones.length === 4 ? 0.5 : 1;
+        const color = (c.tones.length >= 5 ? 2.5 : c.tones.length === 4 ? 1 : 0.5) *
+          (c.name.startsWith("V") && !c.name.startsWith("IV") ? 0.5 : 1);
         return { value: { chord, key }, weight: color * (1 + shared) * (1 + fit) *
           (chord === this.chord && key === this.key ? 2.5 : 1) };
       }).filter(Boolean));
@@ -386,7 +460,6 @@
       const scale = SCALE.map(n => pc(n + key));
       const pcs = [...new Set(held.map(n => pc(n.semi)))];
       if (pcs.length < 2 || pcs.length !== held.length) return [];
-      const shells = [[2, 4, 7, 11], [2, 3, 7, 10], [2, 5, 7, 10], [2, 4, 7, 9], [2, 5, 7, 9]];
       const fifthRoot = pcs.find(n => pcs.length === 2 && pcs.includes(pc(n + 7)));
       const borrowedRoot = fifthRoot === undefined ? null : pc(fifthRoot + 8);
       const ringing = includeRinging ? this.sounding.filter(n => n.kind === "bell" && prominent(n, at)) : [];
@@ -397,11 +470,15 @@
         if (freq < BASS_FLOOR || freq > 174.62 || pcs.includes(root) ||
             held.some(n => n.semi <= semi) || (borrowed && root !== borrowedRoot)) continue;
         const notes = [...held, ...ringing];
-        const shell = shells.find(tones => notes.every(n => tones.includes(pc(n.semi - semi)) &&
-          (pc(n.semi - semi) !== 11 || n.semi - semi >= 11)));
-        if (!shell || (borrowed && !shell.includes(11))) continue;
+        const families = BASS_FAMILIES.filter(f => (!borrowed || f.name === "maj9") && notes.every(n =>
+          f.tones.includes(pc(n.semi - semi)) && (pc(n.semi - semi) !== 11 || n.semi - semi >= 11) &&
+          (pc(n.semi - semi) !== 6 || n.semi - semi >= 18)));
+        if (!families.length) continue;
+        const rank = f => f.weight * (1 + f.color.filter(interval => pcs.includes(pc(root + interval))).length * 0.3);
+        const family = families.sort((a, b) => rank(b) - rank(a))[0];
         const movement = this.lastBassSemi === null ? 0 : Math.abs(semi - this.lastBassSemi);
-        options.push({ value: { semi, borrowed }, weight: Math.exp(-movement / 9) });
+        options.push({ value: { semi, borrowed, family: family.name, tones: family.tones },
+          weight: Math.exp(-movement / 9) * rank(family) });
       }
       return options;
     }
@@ -416,11 +493,10 @@
     }
     makeBassEvent(at) {
       this.sounding = this.sounding.filter(n => n.until > at);
-      const held = this.heldUpper(), target = Math.min(MAX_UPPER_VOICES,
-        [...this.members.values()].filter(m => !m.ending).length);
+      const held = this.heldUpper(), target = this.upperTarget();
       const audible = held.filter(n => this.sounding.some(old => old.kind === "bell" &&
         old.performer === n.performer && old.at <= at && old.until > at));
-      const bass = held.length === target && audible.length >= 2 && at >= this.bassLockUntil
+      const bass = held.length === target && audible.length >= 2 && at >= this.bassLockUntil && this.occupiedUpper(at).size <= target
         ? this.chooseBass(held, at) : null;
       if (!bass) { this.bassDue = at + 5; return null; }
       const owner = this.activeUpper().sort((a, b) => b.deadline - a.deadline || a.id.localeCompare(b.id))[0];
@@ -432,7 +508,8 @@
       const event = { id: ++this.sequence, at, performer: owner.id,
         seed: Math.floor(this.bassRng() * 4294967296), notes: [note], ending: false,
         harmony: CHORDS[this.chord].name, key: this.key, inversion: null, motion: "bass",
-        bass: { root: pc(bass.semi), borrowed: bass.borrowed, settledSince: this.lastUpperChange,
+        bass: { root: pc(bass.semi), borrowed: bass.borrowed, family: bass.family,
+          chord: [0, ...bass.tones].map(n => pc(n + bass.semi)), settledSince: this.lastUpperChange,
           upper: held.map(n => ({ ...n })) } };
       this.lastBassSemi = bass.semi;
       this.bassLockUntil = at + duration + TAIL;
@@ -490,7 +567,7 @@
       const env = notes[0].envelope;
       const soundDuration = env.shape === "swell-short" ? env.attack + env.decay : duration;
       // Clocks keep their phase; a voice simply rests through some pulses.
-      member.nextStrikeAt = at + Math.max(12, soundDuration * 0.7) + member.spaceRng() * 5;
+      member.nextStrikeAt = at + Math.max(12, soundDuration * 0.7) * Math.max(1, roles.size / 3) + member.spaceRng() * 5;
       if (alignment?.pitches.has(member.id)) event.alignment = {
         id: alignment.id, at: alignment.at, performers: alignment.performers
       };
@@ -558,7 +635,7 @@
           if (!member.active || at < member.nextStrikeAt) continue;
           if (member.lastSemi !== null && at < member.deadline && member.spaceRng() < 0.18) continue;
           this.attacks = this.attacks.filter(e => e.at > at - 60);
-          if (this.attacks.length + accepted.length < MAX_ATTACKS) accepted.push(entry);
+          if (this.attacks.length + accepted.length < MAX_BELL_ATTACKS) accepted.push(entry);
         }
         const alignment = this.synchronize(accepted);
         for (const { member, at } of accepted) {
@@ -587,7 +664,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, VERSION].includes(input.version) ||
         !seed(input.seed) || !Number.isInteger(input.tone) || !number(input.tone, 110, 200) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -643,7 +720,7 @@
     });
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
-  const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, BASS_FLOOR, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, CHORDS, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, clock, random, bellEnvelope,
+  const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BASS_FLOOR, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, clock, random, bellEnvelope,
     melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;

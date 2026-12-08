@@ -1,28 +1,28 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 
-test('a fourth player visibly rests while the first three hold distinct pitches', async ({ context }) => {
+test('a fifth player rests while four upper players hold distinct pitches', async ({ context }) => {
   const pages = [];
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < 5; i++) {
     const page = await context.newPage();
-    await page.goto('/modular.html?room=resting-trio');
+    await page.goto('/modular.html?room=resting-quartet');
     await expect(page.locator('#modularPlay')).toBeEnabled();
     await page.locator('#modularPlay').click();
     // Audio startup is asynchronous; confirm join order before adding the next
-    // window so this test identifies the fourth member, not the fourth click.
+    // window so this test identifies the fifth member, not the fifth click.
     await expect(page.locator('#ensembleStatus')).toHaveText(
       `${i + 1} ${i === 0 ? 'voice' : 'voices'} · 121 Hz`, { timeout: 10000 });
     pages.push(page);
   }
-  await expect(pages[3].locator('#windowStatus')).toHaveText('Resting. This window will take its turn in the trio.');
-  for (const page of pages) await expect(page.locator('#ensembleStatus')).toHaveText('4 voices · 121 Hz');
+  await expect(pages[4].locator('#windowStatus')).toHaveText('Resting. This window will take its turn.');
+  for (const page of pages) await expect(page.locator('#ensembleStatus')).toHaveText('5 voices · 121 Hz');
   const pitches = [];
-  for (const page of pages.slice(0, 3)) {
+  for (const page of pages.slice(0, 4)) {
     await expect(page.locator('#windowStatus')).toHaveText(/· [\d.]+ Hz$/, { timeout: 12000 });
     const status = await page.locator('#windowStatus').textContent();
-    pitches.push(Math.round(12 * Math.log2(Number(status.match(/([\d.]+) Hz$/)[1]) / 121)) % 12);
+    pitches.push((Math.round(12 * Math.log2(Number(status.match(/([\d.]+) Hz$/)[1]) / 121)) % 12 + 12) % 12);
   }
-  expect(new Set(pitches).size).toBe(3);
+  expect(new Set(pitches).size).toBe(4);
 });
 
 test('five-second swells and a warm bass render audible rises, deterministic exports, and complete tails', async ({ page }) => {
@@ -32,7 +32,7 @@ test('five-second swells and a warm bass render audible rises, deterministic exp
     production: { brightness: 0.5, panStart: 0, panEnd: 0 },
     envelope: { shape, attack, decay, ...(shape === 'original' ? {} : { curve: 'continuous' }) }
   }] });
-  const score = { format: 'open-modular', version: 6, seed: 42, tone: 121, events: [
+  const score = { format: 'open-modular', version: 7, seed: 42, tone: 121, events: [
     bell('original', 0.01, 8.99, 9, 2),
     bell('swell-short', 5, 0.2, 9, 25),
     bell('swell-long', 5, 7, 12, 48),
@@ -42,10 +42,12 @@ test('five-second swells and a warm bass render audible rises, deterministic exp
       envelope: { shape: 'bass-swell', attack: 4, decay: 24 } }] }
   ] };
   score.events.push({ ...structuredClone(score.events[3]), time: 110 });
-  for (let i = 0; i < 3; i++) {
+  score.events.at(-1).notes[0].freq = 66;
+  // Stress peak overlap: four upper notes of a major ninth over its bass.
+  for (let i = 0; i < 4; i++) {
     const upper = bell('original', 0.01, 8.99, 9, 114);
     upper.performer = 'mix' + i;
-    upper.notes[0].freq = 200 * 2 ** ([0, 4, 7][i] / 12);
+    upper.notes[0].freq = 132 * 2 ** ([4, 7, 11, 14][i] / 12);
     score.events.push(upper);
   }
   const errors = [];
