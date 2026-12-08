@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const { Ensemble, validateScore, melodicTarget, random, voiceLeadingWeight, overlapWeight, CHORDS,
-  MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, BASS_FLOOR, prominent, ALIGNMENT_WINDOW, ALIGNMENT_COOLDOWN } = require('../modular-core.js');
+  MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_BELL_ATTACKS, MAX_EVENTS, TAIL, BASS_FLOOR, prominent, ALIGNMENT_WINDOW, ALIGNMENT_COOLDOWN } = require('../modular-core.js');
 
 function advance(ensemble, from, to, step = 0.2) {
   const events = [], ended = [];
@@ -113,7 +113,7 @@ test('a fresh meeting inside the cooldown holds all pitches and does not create 
 test('a pulse skipped by the attack limit cannot supply a phantom synchronization partner', () => {
   const e = make(); e.chord = 0;
   fixedVoice(e, 'a'); fixedVoice(e, 'b', { phase: 10.05, semi: 7 });
-  e.attacks = Array.from({ length: MAX_ATTACKS - 1 }, () => ({ at: 1, performer: 'old' }));
+  e.attacks = Array.from({ length: MAX_BELL_ATTACKS - 1 }, () => ({ at: 1, performer: 'old' }));
   const events = e.plan(7.5, 10).events;
   assert.equal(events.length, 1);
   assert.equal(events[0].motion, 'hold');
@@ -232,17 +232,20 @@ test('prominent overlaps protect other voices while allowing own steps and space
               old.semi === previous.get(event.performer) &&
               age >= Math.min(4, old.duration / 4) && Math.abs(semi - old.semi) <= 2;
             const chord = CHORDS.find(c => c.name === event.harmony).tones.map(n => (n + event.key) % 12);
-            const chordColor = chord.length === 4 && chord.includes((semi % 12 + 12) % 12) &&
+            const chordColor = chord.length >= 4 && chord.includes((semi % 12 + 12) % 12) &&
               chord.includes((old.semi % 12 + 12) % 12) && (interval === 6 || Math.abs(semi - old.semi) >= 11);
             const scale = [...new Set([...chord, ...[0, 2, 4, 5, 7, 9, 11].map(n => (n + event.key) % 12)])];
             const spacedSeventh = interval !== 6 && Math.abs(semi - old.semi) >= 11 &&
               scale.includes((semi % 12 + 12) % 12) && scale.includes((old.semi % 12 + 12) % 12);
             const borrowedSeventh = (note.kind === 'bass' || old.kind === 'bass') && interval !== 6 && Math.abs(semi - old.semi) >= 11;
-            assert.ok(quiet || ownStep || chordColor || spacedSeventh || borrowedSeventh, `unprepared prominent clash ${tone}/${seed} at ${event.at}`);
+            const bassChord = note.kind === 'bass' ? event.bass.chord : old.bassChord;
+            const extendedBass = bassChord?.includes((semi % 12 + 12) % 12) && bassChord.includes((old.semi % 12 + 12) % 12) &&
+              (interval === 6 ? Math.abs(semi - old.semi) >= 18 : Math.abs(semi - old.semi) >= 11);
+            assert.ok(quiet || ownStep || chordColor || spacedSeventh || borrowedSeventh || extendedBass, `unprepared prominent clash ${tone}/${seed} at ${event.at}`);
           }
         }
         sounding.push({ semi, until: event.at + note.duration + TAIL, at: event.at,
-          duration: note.duration, kind: note.kind, performer: event.performer, envelope: note.envelope });
+          duration: note.duration, kind: note.kind, performer: event.performer, envelope: note.envelope, bassChord: event.bass?.chord });
       }
       if (event.notes[0].kind === 'bell') previous.set(event.performer, Math.round(12 * Math.log2(event.notes[0].freq / tone)));
       assert.ok(events.filter(n => n.at > event.at - 60 && n.at <= event.at).length <= MAX_ATTACKS);
@@ -378,12 +381,13 @@ test('production spreads strikes, gives bright peers darker answers, and shares 
   assert.deepEqual(first, committed, 'already planned strikes do not move');
 });
 
-test('version-6 envelopes survive saving and version-1/2/3/4/5 scores retain their rendering contracts', () => {
+test('version-7 envelopes survive saving and version-1/2/3/4/5/6 scores retain their rendering contracts', () => {
   const e = make(); join(e, 'a', 81); advance(e, 0, 60);
   const current = e.snapshot(60);
-  assert.equal(current.version, 6);
+  assert.equal(current.version, 7);
   const clean = validateScore(JSON.parse(JSON.stringify(current)));
   assert.deepEqual(clean.events.map(e => e.notes), current.events.map(e => e.notes));
+  assert.deepEqual(validateScore({ ...structuredClone(current), version: 6 }).events, clean.events);
   const v5 = structuredClone(current); v5.version = 5;
   v5.events.forEach(e => e.notes.forEach(n => { n.envelope = { shape: 'swell-long', attack: 1, decay: n.duration - 1 }; }));
   assert.deepEqual(validateScore(v5).events.map(e => e.notes), v5.events.map(e => e.notes));
@@ -400,14 +404,14 @@ test('version-6 envelopes survive saving and version-1/2/3/4/5 scores retain the
   assert.ok(legacy.events.every(e => e.notes.every(n => !('production' in n))));
 });
 
-test('eight windows rotate through a sparse trio and fit score limits; a ninth is rejected', () => {
+test('eight windows rotate through a sparse quartet and fit score limits; a ninth is rejected', () => {
   const e = make();
   for (let i = 0; i < 8; i++) join(e, `w${i}`, i + 4);
   assert.throws(() => join(e, 'extra', 42), /eight/);
   const events = advance(e, 0, 1800).events;
   assert.equal(new Set(events.map(e => e.performer)).size, 8);
-  const densities = events.map(e => events.filter(n => n.at > e.at - 60 && n.at <= e.at).length);
-  assert.ok(Math.max(...densities) <= 16);
+  const densities = events.map(e => events.filter(n => n.notes[0].kind === 'bell' && n.at > e.at - 60 && n.at <= e.at).length);
+  assert.ok(Math.max(...densities) <= MAX_BELL_ATTACKS);
   assert.ok(Math.max(...densities) <= MAX_ATTACKS);
   for (const event of events) onPulse(event, e.members.get(event.performer));
   const snapshot = e.snapshot(1800);
