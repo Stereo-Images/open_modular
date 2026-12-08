@@ -1279,6 +1279,75 @@
 
   // =========================
   // SCHEDULER
+  function organEnvelope(gain, peak, time, duration, envelope) {
+    const end = time + duration;
+    gain.setValueAtTime(0, time);
+    gain.linearRampToValueAtTime(peak, time + envelope.attack);
+    gain.setValueAtTime(peak, time + envelope.attack + envelope.hold);
+    gain.exponentialRampToValueAtTime(Math.min(0.00001, peak), end - 0.01);
+    gain.linearRampToValueAtTime(0, end);
+  }
+
+  // Organ-only motion and air. A positive, feed-forward delay gives a real
+  // flange without a feedback loop; the existing 100 ms settling allowance
+  // covers its maximum 8 ms delay and the low-Q filters.
+  function connectOrganAir(ctx, input, destination, wetSend, note, time, own) {
+    const end = time + note.duration, fx = note.organFX;
+    const shelf = own(ctx.createBiquadFilter());
+    shelf.type = "highshelf"; shelf.frequency.value = 1800; shelf.gain.value = 6;
+    shelf.connect(wetSend);
+    const output = own(ctx.createStereoPanner()), level = own(ctx.createGain());
+    output.pan.setValueAtTime(note.panStart ?? 0, time);
+    output.pan.linearRampToValueAtTime(note.pan ?? 0, end);
+    level.gain.value = Math.SQRT2;
+    output.connect(level); level.connect(destination); level.connect(shelf);
+
+    const sweepLfo = own(ctx.createOscillator()), sweepDepth = own(ctx.createGain());
+    sweepLfo.type = "sine"; sweepLfo.frequency.value = fx.filterRate;
+    sweepDepth.gain.value = fx.filterDirection * 1500;
+    sweepLfo.connect(sweepDepth);
+    const flangeLfo = own(ctx.createOscillator()), delayDepth = own(ctx.createGain());
+    flangeLfo.type = "sine"; flangeLfo.frequency.value = fx.flangeRate;
+    delayDepth.gain.value = fx.flangeDirection * 0.003;
+    flangeLfo.connect(delayDepth);
+    const motion = (source, target) => {
+      const sweep = own(ctx.createBiquadFilter()), clean = own(ctx.createGain()), filtered = own(ctx.createGain());
+      const blend = own(ctx.createGain());
+      sweep.type = "lowpass"; sweep.frequency.value = 900; sweep.Q.value = 0.55;
+      sweepDepth.connect(sweep.detune);
+      clean.gain.value = 0.6; filtered.gain.value = 0.4; blend.gain.value = 1;
+      source.connect(clean); clean.connect(blend);
+      source.connect(sweep); sweep.connect(filtered); filtered.connect(blend);
+      const delay = own(ctx.createDelay(0.02)), dry = own(ctx.createGain()), flanged = own(ctx.createGain());
+      delay.delayTime.value = 0.005; delayDepth.connect(delay.delayTime);
+      dry.gain.value = 0.75; flanged.gain.value = 0.25;
+      blend.connect(dry); dry.connect(target);
+      blend.connect(delay); delay.connect(flanged); flanged.connect(target);
+    };
+    motion(input, output);
+
+    // EQ cannot turn six low harmonics into hiss. This quiet, independent
+    // seeded breath layer follows the chord envelope and has no dry route.
+    // A fixed buffer rate also keeps the source identical across device rates.
+    const noise = own(ctx.createBufferSource()), airAmp = own(ctx.createGain());
+    const highpass = own(ctx.createBiquadFilter()), lowpass = own(ctx.createBiquadFilter());
+    const airPan = own(ctx.createStereoPanner());
+    const buffer = ctx.createBuffer(1, 44100 * 4, 44100), data = buffer.getChannelData(0);
+    const airRandom = mulberry32(fx.noiseSeed);
+    for (let i = 0; i < data.length; i++) data[i] = airRandom() * 2 - 1;
+    noise.buffer = buffer; noise.loop = true;
+    highpass.type = "highpass"; highpass.frequency.value = 1800; highpass.Q.value = Math.SQRT1_2;
+    lowpass.type = "lowpass"; lowpass.frequency.value = 6500; lowpass.Q.value = Math.SQRT1_2;
+    organEnvelope(airAmp.gain, Math.max(1e-8, note.volume * 0.35), time, note.duration, note.envelope);
+    airPan.pan.setValueAtTime(note.panStart ?? 0, time);
+    airPan.pan.linearRampToValueAtTime(note.pan ?? 0, end);
+    noise.connect(highpass); highpass.connect(lowpass); lowpass.connect(airAmp);
+    motion(airAmp, airPan); airPan.connect(shelf);
+    noise.start(time); noise.stop(end);
+    sweepLfo.start(time); sweepLfo.stop(end + 0.01);
+    flangeLfo.start(time); flangeLfo.stop(end + 0.01);
+  }
+
   // A quiet harmonic organ registration. Every stop shares one smooth
   // attack/hold/fade, with a subtle seeded detune movement and the shared room.
   function scheduleModularOrgan(ctx, destination, wetSend, note, time) {
@@ -1288,30 +1357,31 @@
       const lfo = own(ctx.createOscillator()), depth = own(ctx.createGain());
       const end = time + note.duration, envelope = note.envelope;
       const peak = Math.max(1e-8, note.volume);
-      amp.gain.setValueAtTime(0, time);
-      amp.gain.linearRampToValueAtTime(peak, time + envelope.attack);
-      amp.gain.setValueAtTime(peak, time + envelope.attack + envelope.hold);
-      amp.gain.exponentialRampToValueAtTime(Math.min(0.00001, peak), end - 0.01);
-      amp.gain.linearRampToValueAtTime(0, end);
+      organEnvelope(amp.gain, peak, time, note.duration, envelope);
       filter.type = "lowpass"; filter.Q.value = 0.45;
       filter.frequency.setValueAtTime(note.organFilter.start, time);
       filter.frequency.linearRampToValueAtTime(note.organFilter.peak, time + envelope.attack + envelope.hold * 0.5);
       filter.frequency.linearRampToValueAtTime(note.organFilter.end, end);
       amp.connect(filter);
-      const output = createNoteDrift(ctx, destination, wetSend, time, note.duration, note.pan, note.panStart);
-      const dry = own(ctx.createGain()), phased = own(ctx.createGain()), phaseDepth = own(ctx.createGain());
-      dry.gain.value = 0.85; phased.gain.value = 0.15; phaseDepth.gain.value = 220;
-      filter.connect(dry); dry.connect(output);
-      let stage = filter;
-      for (const frequency of [140, 320, 720, 1600]) {
-        const allpass = own(ctx.createBiquadFilter());
-        allpass.type = "allpass"; allpass.frequency.value = frequency; allpass.Q.value = 0.55;
-        stage.connect(allpass); phaseDepth.connect(allpass.detune); stage = allpass;
+      if (note.organFX) {
+        connectOrganAir(ctx, filter, destination, wetSend, note, time, own);
+      } else {
+        // Preserve the earlier phaser and routing for version-9/10 scores.
+        const output = createNoteDrift(ctx, destination, wetSend, time, note.duration, note.pan, note.panStart);
+        const dry = own(ctx.createGain()), phased = own(ctx.createGain()), phaseDepth = own(ctx.createGain());
+        dry.gain.value = 0.85; phased.gain.value = 0.15; phaseDepth.gain.value = 220;
+        filter.connect(dry); dry.connect(output);
+        let stage = filter;
+        for (const frequency of [140, 320, 720, 1600]) {
+          const allpass = own(ctx.createBiquadFilter());
+          allpass.type = "allpass"; allpass.frequency.value = frequency; allpass.Q.value = 0.55;
+          stage.connect(allpass); phaseDepth.connect(allpass.detune); stage = allpass;
+        }
+        stage.connect(phased); phased.connect(output);
+        lfo.connect(phaseDepth);
       }
-      stage.connect(phased); phased.connect(output);
       lfo.type = "sine"; lfo.frequency.value = note.phaseRate; depth.gain.value = 1.2;
       lfo.connect(depth);
-      lfo.connect(phaseDepth);
       const harmonics = note.organHarmonics, sum = harmonics.reduce((a, b) => a + b, 0);
       harmonics.forEach((level, index) => {
         const oscillator = own(ctx.createOscillator()), gain = own(ctx.createGain());
@@ -1678,6 +1748,7 @@
       const timbre = mulberry32((event.seed ^ 0x54494D42) >>> 0);
       const harmonicBell = timbre() < (version >= 10 ? 0.35 : 0.8);
       const color = mulberry32((event.seed ^ 0x4F524743) >>> 0);
+      const effects = mulberry32((event.seed ^ 0x4F524746) >>> 0);
       const organHarmonics = [1, 0.45 + color() * 0.08, 0.24 + color() * 0.08,
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
@@ -1686,7 +1757,14 @@
           ? planBell(note.freq, time, note.duration, note.volume, note.instability, note.tension, random, spatial)
           : { kind: note.kind, freq: note.freq, time, duration: note.duration, volume: note.volume,
               detune: (random() - 0.5) * 8, pan: choosePan(spatial) };
-        if (note.kind === "organ") Object.assign(planned, { phaseRate: 0.008 + random() * 0.006, organHarmonics, organFilter });
+        if (note.kind === "organ") {
+          Object.assign(planned, { phaseRate: 0.008 + random() * 0.006, organHarmonics, organFilter });
+          if (version >= 11) planned.organFX = {
+            flangeRate: 1 / (180 + effects() * 120), flangeDirection: effects() < 0.5 ? -1 : 1,
+            filterRate: 1 / (100 + effects() * 80), filterDirection: effects() < 0.5 ? -1 : 1,
+            noiseSeed: Math.floor(effects() * 4294967296)
+          };
+        }
         if (note.envelope) planned.envelope = { ...note.envelope };
         // Version-1 scores have no production plan and retain their original sound.
         if (note.production) {

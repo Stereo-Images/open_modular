@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 10;
+  const VERSION = 11;
   const MAX_MEMBERS = 8;
   const MAX_UPPER_VOICES = 4;
   const MAX_BELL_ATTACKS = 15;
@@ -741,7 +741,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, VERSION].includes(input.version) ||
         !seed(input.seed) || !Number.isInteger(input.tone) || !number(input.tone, 110, 200) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
