@@ -74,7 +74,10 @@ test('recurring organ chords define the selected harmony quietly and leave compl
 
 test('lower organ voicings preserve chord identity, event timing, envelopes, and the existing musical sequence', () => {
   const before = require('./fixtures/modular-v9.json'), after = run(make(), 180).snapshot(180);
-  const withoutOrgan = score => score.events.map(e => ({ ...e, notes: e.notes.filter(n => n.kind !== 'organ') }));
+  // Node versions can round exponentiation a fraction of a nanohertz apart.
+  // Keep every other event field exact when comparing the frozen composition.
+  const withoutOrgan = score => score.events.map(e => ({ ...e, notes: e.notes.filter(n => n.kind !== 'organ')
+    .map(n => ({ ...n, freq: Number(n.freq.toFixed(9)) })) }));
   assert.deepEqual(withoutOrgan(after), withoutOrgan(before));
   const oldPads = before.events.filter(e => e.notes.length > 1), newPads = after.events.filter(e => e.notes.length > 1);
   assert.equal(newPads.length, oldPads.length);
