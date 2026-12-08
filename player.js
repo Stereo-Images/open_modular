@@ -1231,7 +1231,12 @@
 
       ampGain.gain.setValueAtTime(0.0001, time);
       const peak = (voice.amp / totalAmp) * volume;
-      if (varied) {
+      if (note.conductorEnvelope) {
+        for (const point of window.OpenModular.bellGainPoints(note, peak).slice(1)) {
+          const method = point.curve === "exponential" ? "exponentialRampToValueAtTime" : "linearRampToValueAtTime";
+          ampGain.gain[method](point.value, time + point.time);
+        }
+      } else if (varied) {
         // Never schedule an exponential ramp to zero. Even a silent imported
         // note or negligible FM partial has a finite, click-free envelope.
         const safePeak = Math.max(0.0001, peak);
@@ -1802,6 +1807,7 @@
           };
         }
         if (note.envelope) planned.envelope = { ...note.envelope };
+        if (version >= 15 && note.kind === "bell" && note.envelope) planned.conductorEnvelope = true;
         // Follow each fundamental: remove rumble, while keeping even E0
         // within about half a dB of its dry level at this stage.
         if (version >= 12) planned.highpassHz = Math.max(12, Math.min(55, note.freq * 0.3));

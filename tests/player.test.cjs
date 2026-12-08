@@ -593,7 +593,7 @@ test('most current bell strikes retain inharmonic ratios, with occasional rounde
   audio.stop(); h.advance(0.2);
 });
 
-for (const version of [12, 13, 14]) test(`version-${version} pitches and high-pass routes agree in live, replay, and export`, async () => {
+for (const version of [12, 13, 14, 15]) test(`version-${version} pitches and high-pass routes agree in live, replay, and export`, async () => {
   const legacy = require('./fixtures/modular-v11.json');
   const event = structuredClone(legacy.events.find(e => e.notes.length > 1));
   event.time = 0;

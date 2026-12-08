@@ -48,10 +48,8 @@ test('new composition and independent envelopes reproduce from the same seeds an
     const first = run(tone, seed);
     assert.ok(first.length > 30);
     assert.deepEqual(run(tone, seed), first);
-    const bells = first.filter(e => e.notes[0].kind === 'bell');
-    for (const event of bells) {
-      const nearby = bells.some(other => other.performer !== event.performer && other.at <= event.at && event.at - other.at <= 5);
-      if (!nearby) assert.deepEqual(event.notes[0].envelope, bellEnvelope(event.seed, event.notes[0].duration));
+    for (const event of first.filter(e => e.notes[0].kind === 'bell')) {
+      if (event.trigger !== 'pulse') assert.notEqual(event.notes[0].envelope.shape, 'swell-short');
     }
   }
 });

@@ -1,0 +1,1353 @@
+{
+  "format": "open-modular",
+  "version": 14,
+  "seed": 42,
+  "tone": 121,
+  "events": [
+    {
+      "id": 1,
+      "performer": "w0",
+      "seed": 1596529556,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 39.381058271974325,
+          "production": {
+            "panStart": -0.49186352707911285,
+            "panEnd": -0.5190627216221765,
+            "brightness": 0.5335297101270408
+          },
+          "volume": 0.17129972976462868,
+          "tension": 0.24,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 39.37105827197433
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "enter",
+      "time": 0
+    },
+    {
+      "id": 2,
+      "performer": "w1",
+      "seed": 2087967137,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 228.4175836689698,
+          "duration": 44.47785669704899,
+          "production": {
+            "panStart": -0.15642543213480775,
+            "panEnd": -0.17823890050911967,
+            "brightness": 0.4464702898729592
+          },
+          "volume": 0.18928471304304897,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 3.4458804205060005,
+            "decay": 41.03197627654299,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "enter",
+      "time": 0.01092399819754064
+    },
+    {
+      "id": 3,
+      "performer": "w2",
+      "seed": 4076707799,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 42.799190597143024,
+          "production": {
+            "panStart": 0.16667730025287403,
+            "panEnd": 0.17447737760182155,
+            "brightness": 0.4464702898729592
+          },
+          "volume": 0.13698633184165313,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 1.8037687125615776,
+            "decay": 40.99542188458145,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "enter",
+      "time": 0.46959079010412097
+    },
+    {
+      "id": 4,
+      "performer": "w3",
+      "seed": 3178511895,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 9,
+          "production": {
+            "panStart": 0.49711268501589073,
+            "panEnd": 0.5069939173408784,
+            "brightness": 0.4464702898729592
+          },
+          "volume": 0.13304744476122307,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-short",
+            "attack": 1.2268114555627108,
+            "decay": 0.4067410070914775,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "enter",
+      "time": 2.1460079876706004
+    },
+    {
+      "id": 5,
+      "performer": "w0",
+      "seed": 28940331,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 46.656155933160335,
+          "production": {
+            "panStart": -0.4998765044403262,
+            "panEnd": -0.49578230259241535,
+            "brightness": 0.5335297101270408
+          },
+          "volume": 0.17129972976462868,
+          "tension": 0.24,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 4.031080677174032,
+            "decay": 42.6250752559863,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 12.560727511069596
+    },
+    {
+      "id": 6,
+      "performer": "w2",
+      "seed": 1698388676,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 37.99884764710441,
+          "production": {
+            "panStart": 0.17905910155425464,
+            "panEnd": 0.20751382357130443,
+            "brightness": 0.3438553196005523
+          },
+          "volume": 0.13876864355319135,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 2.51486603059638,
+            "decay": 35.48398161650803,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 16.182067453212603
+    },
+    {
+      "id": 7,
+      "performer": "w3",
+      "seed": 2385010537,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 51.603774167597294,
+          "production": {
+            "panStart": 0.48959833750501275,
+            "panEnd": 0.5056281126663089,
+            "brightness": 0.4464702898729592
+          },
+          "volume": 0.13304744476122307,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 51.593774167597296
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 16.967886490366308
+    },
+    {
+      "id": 8,
+      "performer": "w1",
+      "seed": 3291458800,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 228.4175836689698,
+          "duration": 43.162831587251276,
+          "production": {
+            "panStart": -0.1763634411924674,
+            "panEnd": -0.20633610655825277,
+            "brightness": 0.4464702898729592
+          },
+          "volume": 0.18928471304304897,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 3.384735433384776,
+            "decay": 39.7780961538665,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 21.277662398151605
+    },
+    {
+      "id": 9,
+      "performer": "w0",
+      "seed": 2853819875,
+      "notes": [
+        {
+          "kind": "bass",
+          "freq": 67.90895392271707,
+          "duration": 28,
+          "volume": 0.20386186623945832,
+          "tension": 0,
+          "instability": 0,
+          "production": {
+            "panStart": 0,
+            "panEnd": 0,
+            "brightness": 0.2
+          },
+          "envelope": {
+            "shape": "bass-swell",
+            "attack": 3.7528237476944923,
+            "decay": 24.247176252305508
+          }
+        },
+        {
+          "kind": "organ",
+          "freq": 67.90895392271707,
+          "duration": 67.7573058148846,
+          "volume": 0.010664106320473366,
+          "tension": 0,
+          "instability": 0,
+          "production": {
+            "brightness": 0.2,
+            "panStart": -0.35,
+            "panEnd": -0.35
+          },
+          "envelope": {
+            "shape": "organ-pad",
+            "attack": 9.303400490432978,
+            "hold": 16.949096590280533,
+            "decay": 41.50480873417109
+          }
+        },
+        {
+          "kind": "organ",
+          "freq": 90.64757815103923,
+          "duration": 67.7573058148846,
+          "volume": 0.010664106320473366,
+          "tension": 0,
+          "instability": 0,
+          "production": {
+            "brightness": 0.2,
+            "panStart": -0.11666666666666667,
+            "panEnd": -0.11666666666666667
+          },
+          "envelope": {
+            "shape": "organ-pad",
+            "attack": 9.303400490432978,
+            "hold": 16.949096590280533,
+            "decay": 41.50480873417109
+          }
+        },
+        {
+          "kind": "organ",
+          "freq": 121,
+          "duration": 67.7573058148846,
+          "volume": 0.010664106320473366,
+          "tension": 0,
+          "instability": 0,
+          "production": {
+            "brightness": 0.2,
+            "panStart": 0.11666666666666664,
+            "panEnd": 0.11666666666666664
+          },
+          "envelope": {
+            "shape": "organ-pad",
+            "attack": 9.303400490432978,
+            "hold": 16.949096590280533,
+            "decay": 41.50480873417109
+          }
+        },
+        {
+          "kind": "organ",
+          "freq": 228.4175836689698,
+          "duration": 67.7573058148846,
+          "volume": 0.010664106320473366,
+          "tension": 0,
+          "instability": 0,
+          "production": {
+            "brightness": 0.2,
+            "panStart": 0.34999999999999987,
+            "panEnd": 0.34999999999999987
+          },
+          "envelope": {
+            "shape": "organ-pad",
+            "attack": 9.303400490432978,
+            "hold": 16.949096590280533,
+            "decay": 41.50480873417109
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "bass",
+      "bass": {
+        "root": 2,
+        "borrowed": false,
+        "family": "13sus4",
+        "chord": [
+          2,
+          4,
+          7,
+          9,
+          11,
+          0
+        ],
+        "settledSince": 5.373497336870059,
+        "upper": [
+          {
+            "semi": 7,
+            "performer": "w0"
+          },
+          {
+            "semi": 11,
+            "performer": "w1"
+          },
+          {
+            "semi": 9,
+            "performer": "w2"
+          },
+          {
+            "semi": 16,
+            "performer": "w3"
+          }
+        ]
+      },
+      "time": 23.37594142043963
+    },
+    {
+      "id": 10,
+      "performer": "w0",
+      "seed": 4134663663,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 35.856695843394846,
+          "production": {
+            "panStart": -0.49520486990455537,
+            "panEnd": -0.49262242641765625,
+            "brightness": 0.459789100503549
+          },
+          "volume": 0.17291922521751427,
+          "tension": 0.24,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 1.2043601060286164,
+            "decay": 34.65233573736623,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 25.12145502213919
+    },
+    {
+      "id": 11,
+      "performer": "w3",
+      "seed": 3236447646,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 43.29663428245112,
+          "production": {
+            "panStart": 0.4928142629750073,
+            "panEnd": 0.5005449187196791,
+            "brightness": 0.5202108994964509
+          },
+          "volume": 0.13180347746630783,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 43.286634282451125
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 31.789764993062015
+    },
+    {
+      "id": 12,
+      "performer": "w2",
+      "seed": 2576424988,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 35.99982928717509,
+          "production": {
+            "panStart": 0.16365931740884354,
+            "panEnd": 0.1836811707812982,
+            "brightness": 0.45978910050354904
+          },
+          "volume": 0.136754998420149,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 4.1405197428539395,
+            "decay": 31.85930954432115,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 31.894544116321086
+    },
+    {
+      "id": 13,
+      "performer": "w1",
+      "seed": 3250781000,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 228.4175836689698,
+          "duration": 9,
+          "production": {
+            "panStart": -0.15021732781004782,
+            "panEnd": -0.14998304448944205,
+            "brightness": 0.397813711585477
+          },
+          "volume": 0.19045247092194856,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-short",
+            "attack": 2.3768474208191037,
+            "decay": 0.08565929125761614,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 42.54440079810567
+    },
+    {
+      "id": 14,
+      "performer": "w0",
+      "seed": 1028257526,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 55.85760653251782,
+          "production": {
+            "panStart": -0.4863300172309391,
+            "panEnd": -0.5025763810123317,
+            "brightness": 0.45978910050354904
+          },
+          "volume": 0.17291922521751427,
+          "tension": 0.24,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 3.221834651194513,
+            "decay": 52.63577188132331,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 43.96254628874358
+    },
+    {
+      "id": 15,
+      "performer": "w3",
+      "seed": 2363205737,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 44.82031875522807,
+          "production": {
+            "panStart": 0.5035791880369652,
+            "panEnd": 0.49386870785732756,
+            "brightness": 0.5202108994964509
+          },
+          "volume": 0.13180347746630783,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 44.810318755228074
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 46.61164349575772
+    },
+    {
+      "id": 16,
+      "performer": "w2",
+      "seed": 3507931542,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 45.441429312340915,
+          "production": {
+            "panStart": 0.17892974835975714,
+            "panEnd": 0.13991682249276585,
+            "brightness": 0.45978910050354904
+          },
+          "volume": 0.136754998420149,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 3.3252809224650264,
+            "decay": 42.11614838987589,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 51.53513994520668
+    },
+    {
+      "id": 17,
+      "performer": "w3",
+      "seed": 2562514982,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 41.51408473262563,
+          "production": {
+            "panStart": 0.5028528309043031,
+            "panEnd": 0.5270970700297039,
+            "brightness": 0.4797817558143288
+          },
+          "volume": 0.13248549694999226,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 1.208861704915762,
+            "decay": 40.30522302770987,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 61.43352199845343
+    },
+    {
+      "id": 18,
+      "performer": "w0",
+      "seed": 186546848,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 37.638312976341695,
+          "production": {
+            "panStart": -0.5044808521086815,
+            "panEnd": -0.5038787208090071,
+            "brightness": 0.4775645438022912
+          },
+          "volume": 0.1725288399231382,
+          "tension": 0.24,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 37.6283129763417
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 62.803637555347976
+    },
+    {
+      "id": 19,
+      "performer": "w1",
+      "seed": 970699544,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 228.4175836689698,
+          "duration": 35.37401530891657,
+          "production": {
+            "panStart": -0.1658003143760531,
+            "panEnd": -0.20449265699639607,
+            "brightness": 0.36300817226991056
+          },
+          "volume": 0.19128780386552216,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 3.8855988001908344,
+            "decay": 31.488416508725734,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 63.811139198059735
+    },
+    {
+      "id": 20,
+      "performer": "w2",
+      "seed": 472572784,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 58.550725823733956,
+          "production": {
+            "panStart": 0.16426558205896674,
+            "panEnd": 0.17309987468683777,
+            "brightness": 0.3272304927557707
+          },
+          "volume": 0.1390573989220141,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 4.944706279784441,
+            "decay": 53.606019543949515,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 67.24761660831517
+    },
+    {
+      "id": 21,
+      "performer": "w3",
+      "seed": 3172579821,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 49.94555479148403,
+          "production": {
+            "panStart": 0.5005341460183262,
+            "panEnd": 0.4886558480374515,
+            "brightness": 0.26496500773355364
+          },
+          "volume": 0.13610934831733168,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 49.93555479148403
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 76.25540050114914
+    },
+    {
+      "id": 22,
+      "performer": "w0",
+      "seed": 2459744694,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 35.27034225175157,
+          "production": {
+            "panStart": -0.5092825857643039,
+            "panEnd": -0.5245479148160667,
+            "brightness": 0.5195919481106103
+          },
+          "volume": 0.1716058316849174,
+          "tension": 0.24,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 1.7422851268202066,
+            "decay": 33.528057124931365,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 81.64472882195237
+    },
+    {
+      "id": 23,
+      "performer": "w2",
+      "seed": 3974683774,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 33.142754214350134,
+          "production": {
+            "panStart": 0.18040964351423702,
+            "panEnd": 0.20448575946890435,
+            "brightness": 0.4604080518893897
+          },
+          "volume": 0.13674424790001605,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 33.132754214350136
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 82.96009327142364
+    },
+    {
+      "id": 24,
+      "performer": "w1",
+      "seed": 285580911,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 228.4175836689698,
+          "duration": 45.940416399389505,
+          "production": {
+            "panStart": -0.18369984219005955,
+            "panEnd": -0.17515749750814094,
+            "brightness": 0.4604080518893897
+          },
+          "volume": 0.18895020675465465,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 4.055653161125632,
+            "decay": 41.88476323826387,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 85.0778775980138
+    },
+    {
+      "id": 25,
+      "performer": "w3",
+      "seed": 1260943100,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 9,
+          "production": {
+            "panStart": 0.5100225743558258,
+            "panEnd": 0.499405579296872,
+            "brightness": 0.313287923457101
+          },
+          "volume": 0.13529416483753728,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-short",
+            "attack": 3.3803104432299733,
+            "decay": 0.20168074971297756,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 98.48821825519269
+    },
+    {
+      "id": 26,
+      "performer": "w2",
+      "seed": 2090464736,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 32.3927635140717,
+          "production": {
+            "panStart": 0.14988470007587842,
+            "panEnd": 0.15267975567762426,
+            "brightness": 0.4604080518893897
+          },
+          "volume": 0.13674424790001605,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 1.6153694512322545,
+            "decay": 30.77739406283945,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 98.67256993453212
+    },
+    {
+      "id": 27,
+      "performer": "w0",
+      "seed": 2876116429,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 58.17306685494259,
+          "production": {
+            "panStart": -0.48980428828159345,
+            "panEnd": -0.4581912465416826,
+            "brightness": 0.2882140623498708
+          },
+          "volume": 0.17668736594129303,
+          "tension": 0.24,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 3.1833176947235926,
+            "decay": 54.989749160219,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 100.48582008855676
+    },
+    {
+      "id": 28,
+      "performer": "w1",
+      "seed": 761132567,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 228.4175836689698,
+          "duration": 46.1196165648289,
+          "production": {
+            "panStart": -0.18175746237199444,
+            "panEnd": -0.20859556756253977,
+            "brightness": 0.5195919481106103
+          },
+          "volume": 0.18752979324534536,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 46.109616564828904
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 106.34461599796786
+    },
+    {
+      "id": 29,
+      "performer": "w3",
+      "seed": 1725071869,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 52.43985451525077,
+          "production": {
+            "panStart": 0.503155147829093,
+            "panEnd": 0.5265888347150758,
+            "brightness": 0.4604080518893897
+          },
+          "volume": 0.13281232166960127,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 2.5634772200137377,
+            "decay": 49.876377295237035,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 113.3100967578884
+    },
+    {
+      "id": 30,
+      "performer": "w2",
+      "seed": 198823792,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 42.586935055442154,
+          "production": {
+            "panStart": 0.16523602379757596,
+            "panEnd": 0.19911714129421546,
+            "brightness": 0.4604080518893897
+          },
+          "volume": 0.13674424790001605,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 42.576935055442156
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 114.38504659764061
+    },
+    {
+      "id": 31,
+      "performer": "w0",
+      "seed": 624275566,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 48.36143509950489,
+          "production": {
+            "panStart": -0.51688881410053,
+            "panEnd": -0.47807682677870617,
+            "brightness": 0.3277550691179931
+          },
+          "volume": 0.17581896410693812,
+          "tension": 0.24,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 4.130035257898271,
+            "decay": 44.23139984160662,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 119.32691135516116
+    },
+    {
+      "id": 32,
+      "performer": "w3",
+      "seed": 2054732854,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 52.67469281796366,
+          "production": {
+            "panStart": 0.5083927204576321,
+            "panEnd": 0.5274085089308209,
+            "brightness": 0.376136910552159
+          },
+          "volume": 0.13423393378081036,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 1.659996741451323,
+            "decay": 51.01469607651234,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 128.1319752605841
+    },
+    {
+      "id": 33,
+      "performer": "w2",
+      "seed": 1349680886,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 41.00239157443866,
+          "production": {
+            "panStart": -0.015831959951513788,
+            "panEnd": -0.017338774964058182,
+            "brightness": 0.5838767987117172
+          },
+          "volume": 0.1554223789760261,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 3.5306354982816104,
+            "decay": 37.47175607615705,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 130.09752326074909
+    },
+    {
+      "id": 34,
+      "performer": "w2",
+      "seed": 2034031202,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 41.31467240396887,
+          "production": {
+            "panStart": -0.1998101304584028,
+            "panEnd": -0.1724085152448,
+            "brightness": 0.4346082274243236
+          },
+          "volume": 0.15841609554856148,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 3.8246062276884913,
+            "decay": 37.49006617628038,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 141.88188075808046
+    },
+    {
+      "id": 35,
+      "performer": "w3",
+      "seed": 1377110397,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 59.35062380041927,
+          "production": {
+            "panStart": 0.5084661536000203,
+            "panEnd": 0.5058045261807275,
+            "brightness": 0.4397667889855802
+          },
+          "volume": 0.15376053507772078,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 2.8085939618758857,
+            "decay": 56.542029838543385,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 142.95385376327982
+    },
+    {
+      "id": 36,
+      "performer": "w2",
+      "seed": 2887376914,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 56.64218987105414,
+          "production": {
+            "panStart": -0.359277917247576,
+            "panEnd": -0.3702446264664953,
+            "brightness": 0.5402332110144198
+          },
+          "volume": 0.19142479510588634,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "original",
+            "attack": 0.01,
+            "decay": 56.632189871054145
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 153.6662382554118
+    },
+    {
+      "id": 37,
+      "performer": "w3",
+      "seed": 699650440,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 35.15967715764418,
+          "production": {
+            "panStart": 0.5167564372904598,
+            "panEnd": 0.5079539542458951,
+            "brightness": 0.4397667889855802
+          },
+          "volume": 0.18831742675886506,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 4.32724953815341,
+            "decay": 30.832427619490772,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 157.77573226597553
+    },
+    {
+      "id": 38,
+      "performer": "w2",
+      "seed": 584404689,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 203.49693249139892,
+          "duration": 58.890990091022104,
+          "production": {
+            "panStart": -0.48731882063904775,
+            "panEnd": -0.4974082684726454,
+            "brightness": 0.5402332110144198
+          },
+          "volume": 0.19142479510588634,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 1.9613440306857228,
+            "decay": 56.92964606033638,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 165.45059575274317
+    },
+    {
+      "id": 39,
+      "performer": "w3",
+      "seed": 3300022083,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 40.974628371186554,
+          "production": {
+            "panStart": 0.5157723325723782,
+            "panEnd": 0.5099843522021547,
+            "brightness": 0.4397667889855802
+          },
+          "volume": 0.18831742675886506,
+          "tension": 0.12,
+          "instability": 0.12,
+          "envelope": {
+            "shape": "swell-long",
+            "attack": 3.4912706424168847,
+            "decay": 37.48335772876967,
+            "curve": "continuous"
+          }
+        }
+      ],
+      "ending": false,
+      "harmony": "vi9",
+      "key": 0,
+      "inversion": null,
+      "motion": "hold",
+      "time": 168.8921411429973
+    }
+  ]
+}
