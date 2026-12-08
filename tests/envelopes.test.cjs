@@ -44,7 +44,7 @@ test('new composition and independent envelopes reproduce from the same seeds an
     }
     return events;
   }
-  for (const tone of [110, 121, 200]) for (const seed of [0, 42, 2882400001, 4294967295]) {
+  for (const tone of [55, 60.5, 100]) for (const seed of [0, 42, 2882400001, 4294967295]) {
     const first = run(tone, seed);
     assert.ok(first.length > 30);
     assert.deepEqual(run(tone, seed), first);
@@ -56,7 +56,7 @@ test('new composition and independent envelopes reproduce from the same seeds an
 test('long bells bridge sparse strikes and protect the lingering room during pitch changes', () => {
   let overlaps = 0, long = 0;
   for (const seed of [0, 1, 19, 42, 0x237dd253]) {
-    const e = new Ensemble({ seed, tone: 121, now: 0 });
+    const e = new Ensemble({ seed, tone: 60.5, now: 0 });
     for (let i = 0; i < 4; i++) e.join('w' + i, { seed: (seed ^ (81 + i * 136)) >>> 0, now: 0, length: 'infinite' });
     for (let i = 0; i <= 4500; i++) e.plan(i / 5);
     const bells = e.events.filter(n => n.notes[0].kind === 'bell');
@@ -80,7 +80,7 @@ test('long bells bridge sparse strikes and protect the lingering room during pit
 });
 
 test('new score envelopes round-trip exactly and malformed durations are rejected before rendering', () => {
-  const e = new Ensemble({ seed: 42, tone: 121, now: 0 });
+  const e = new Ensemble({ seed: 42, tone: 60.5, now: 0 });
   e.join('a', { seed: 81, now: 0, length: 'infinite' });
   for (let t = 0; t < 90; t += 0.2) e.plan(t);
   const score = e.snapshot(90);

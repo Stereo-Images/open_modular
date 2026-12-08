@@ -4,7 +4,7 @@
   function initialize() {
     const $ = id => document.getElementById(id);
     const audio = window.OpenModularAudio;
-    const { clock, validateScore } = window.OpenModular;
+    const { clock, validateScore, validTone } = window.OpenModular;
     const roomParam = new URLSearchParams(location.search).get("room") || "open";
     const room = /^[a-zA-Z0-9_-]{1,40}$/.test(roomParam) ? roomParam : "open";
     const openPage = new URL("index.html", location.href);
@@ -91,7 +91,7 @@
     listen($("modularPlay"), "click", async () => {
       if (!ready || joined || joining || replaying) return;
       const tone = Number($("modularTone").value);
-      if (!Number.isInteger(tone) || tone < 110 || tone > 200) { message("Choose a root from 110 to 200 Hz."); return; }
+      if (!validTone(tone)) { message("Choose a root from 55 to 100 Hz in 0.5 Hz steps."); return; }
       const request = ++revision;
       joining = true;
       startingAudio = true;
@@ -149,7 +149,7 @@
     function connect() {
       if (worker) { worker.port.postMessage({ type: "disconnect" }); worker.port.close(); }
       ready = false;
-      worker = new SharedWorker(new URL("modular-worker.js?v=modular-15", location.href), { name: `open-modular-15-${room}` });
+      worker = new SharedWorker(new URL("modular-worker.js?v=modular-16", location.href), { name: `open-modular-16-${room}` });
       worker.onerror = () => fail("Modular could not connect. Reload this page to try again.");
       worker.port.onmessageerror = () => fail("The ensemble connection failed. Reload to try again.");
       worker.port.onmessage = ({ data }) => {
