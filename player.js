@@ -579,7 +579,7 @@
     bus = null;
   }
 
-  function buildMixBus(seed = sessionSeed, roomSeconds = 10, roomProfile = "classic", highpass = false) {
+  function buildMixBus(seed = sessionSeed, roomSeconds = 10, roomProfile = "classic", highpass = false, mediaBridge = true) {
     ensureAudioContext();
     teardownBusHard();
 
@@ -637,8 +637,12 @@
       };
       cleanupInterval = setInterval(cleanupFinishedVoices, 250);
 
-      ensureBridge();
-      bridgeAudioEl.srcObject = streamDest.stream;
+      // Desktop modular windows have one audible path. The stream still
+      // receives the same mix for recording, without playing a second copy.
+      if (mediaBridge) {
+        ensureBridge();
+        bridgeAudioEl.srcObject = streamDest.stream;
+      }
     } catch (error) {
       clearInterval(cleanupInterval);
       cleanupInterval = null;
@@ -1845,7 +1849,7 @@
       if (ctx.state !== "running") throw Error("Audio could not start. Press Play to try again.");
       stopAllManual(true);
       sessionSnapshot = null;
-      buildMixBus(seed, window.OpenModular.roomSeconds(version), window.OpenModular.roomProfile(version), version >= 12);
+      buildMixBus(seed, window.OpenModular.roomSeconds(version), window.OpenModular.roomProfile(version), version >= 12, false);
       currentVersion = version;
       automateMix(bus.masterGain, bus.reverbSend, bus.origin, 0.12);
       isPlaying = true;

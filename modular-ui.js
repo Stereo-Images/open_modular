@@ -149,7 +149,7 @@
     function connect() {
       if (worker) { worker.port.postMessage({ type: "disconnect" }); worker.port.close(); }
       ready = false;
-      worker = new SharedWorker(new URL("modular-worker.js?v=modular-17", location.href), { name: `open-modular-17-${room}` });
+      worker = new SharedWorker(new URL("modular-worker.js?v=modular-18", location.href), { name: `open-modular-18-${room}` });
       worker.onerror = () => fail("Modular could not connect. Reload this page to try again.");
       worker.port.onmessageerror = () => fail("The ensemble connection failed. Reload to try again.");
       worker.port.onmessage = ({ data }) => {

@@ -200,6 +200,21 @@ function envelopeScore(envelope) {
     ] }] };
 }
 
+test('modular playback has one audible output and keeps an independent recording stream', async () => {
+  const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
+  await audio.start(42);
+  const ctx = h.contexts[0], bus = h.api.state().bus;
+  assert.equal(bus.masterGain.connections.filter(n => n === ctx.destination).length, 1);
+  assert.equal(bus.masterGain.connections.filter(n => n === bus.streamDest).length, 1);
+  assert.equal([...h.elements.values()].filter(e => e.id === 'open-airplay-bridge').length, 0);
+  h.api.toggleRecording();
+  assert.equal(h.recordings.length, 1);
+  assert.equal(h.recordings[0].stream, bus.streamDest.stream);
+  audio.stop(); h.advance(0.2);
+  h.recordings[0].finish('recorded modular audio');
+  assert.ok(bus.streamDest.stream.getTracks().every(t => t.stopped));
+});
+
 test('all envelope shapes share live/replay/export automation, preserve FM and bass, and retain the room tail', async () => {
   for (const envelope of [
     { shape: 'original', attack: 0.01, decay: 8.99 },
@@ -578,7 +593,7 @@ test('most current bell strikes retain inharmonic ratios, with occasional rounde
   audio.stop(); h.advance(0.2);
 });
 
-for (const version of [12, 13]) test(`version-${version} pitches and high-pass routes agree in live, replay, and export`, async () => {
+for (const version of [12, 13, 14]) test(`version-${version} pitches and high-pass routes agree in live, replay, and export`, async () => {
   const legacy = require('./fixtures/modular-v11.json');
   const event = structuredClone(legacy.events.find(e => e.notes.length > 1));
   event.time = 0;
@@ -653,7 +668,7 @@ for (const version of [12, 13]) test(`version-${version} pitches and high-pass r
   assert.ok(highpasses(live.contexts[0]).every(n => n.disconnected));
 });
 
-for (const version of [8, 9, 10, 11, 12]) test(`a frozen version-${version} performance retains every voice control and both room channels`, async () => {
+for (const version of [8, 9, 10, 11, 12, 13]) test(`a frozen version-${version} performance retains every voice control and both room channels`, async () => {
   const hash = x => require('node:crypto').createHash('sha256').update(x).digest('hex');
   const expected = require(`./fixtures/modular-v${version}-audio.json`);
   const h = modularAudioHarness();
