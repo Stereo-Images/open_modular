@@ -406,7 +406,7 @@ test('organ registration, phasing, envelopes, and E1 bass share live/replay/expo
   for (let t = 0; t < 90; t += 0.2) e.plan(t);
   const event = structuredClone(e.events.find(e => e.notes.length > 1));
   event.notes[0].freq = 41.2;
-  const score = { format: 'open-modular', version: 9, seed: 42, tone: 110, events: [{ ...event, time: 0 }] };
+  const score = { format: 'open-modular', version: 10, seed: 42, tone: 110, events: [{ ...event, time: 0 }] };
   const live = modularAudioHarness(), replay = modularAudioHarness();
   await live.sandbox.OpenModularAudio.start(42);
   live.sandbox.OpenModularAudio.schedule({ ...event, at: 2.5 });
@@ -436,7 +436,7 @@ test('organ registration, phasing, envelopes, and E1 bass share live/replay/expo
       (!i || e[2] > events[i - 1][2])));
     assert.equal(events.at(-1)[1], 0);
     assert.equal(events.at(-1)[2], duration);
-    assert.ok(events[1][1] <= 0.025);
+    assert.ok(events[1][1] <= 0.0125);
   }
   const partials = offline.nodes.filter(n => n.kind === 'oscillator' &&
     n.connections.some(gain => gain.connections?.some(amp => pads.includes(amp))));
@@ -454,29 +454,53 @@ test('organ registration, phasing, envelopes, and E1 bass share live/replay/expo
   assert.equal(live.api.state().nodes, 0);
 });
 
-test('new bell timbres reduce FM depth and pitch spread while retaining version-8 sound on replay', async () => {
+test('current bells restore intermediate FM depth, filtering, and pitch spread without changing older timbres', async () => {
   const score = { format: 'open-modular', version: 8, seed: 42, tone: 121,
     events: [{ time: 0, performer: 'a', seed: 81, notes: [{ kind: 'bell', freq: 200, duration: 30,
       volume: 0.25, tension: 0.12, instability: 0.12, production: { brightness: 0.5, panStart: 0, panEnd: 0 },
       envelope: { shape: 'original', attack: 0.01, decay: 29.99 } }] }] };
-  const h = modularAudioHarness(), newer = modularAudioHarness();
+  const h = modularAudioHarness(), newer = modularAudioHarness(), latest = modularAudioHarness();
   const oldRender = h.sandbox.OpenModularAudio.export(score), old = h.contexts[0];
   const newRender = newer.sandbox.OpenModularAudio.export({ ...score, version: 9 }), current = newer.contexts[0];
+  const latestRender = latest.sandbox.OpenModularAudio.export({ ...score, version: 10 }), restored = latest.contexts[0];
   const carriers = ctx => ctx.nodes.filter(n => n.kind === 'oscillator' && n.frequency.value > 190 && n.frequency.value < 210);
   assert.equal(carriers(old).length, carriers(current).length);
   assert.ok(carriers(current).every((n, i) => Math.abs(n.frequency.value - 200) <= Math.abs(carriers(old)[i].frequency.value - 200) * 0.351));
   const indices = ctx => ctx.nodes.filter(n => n.kind === 'gain' && n.gain.events[0]?.[1] > 1).map(n => n.gain.events[0][1]);
   assert.ok(indices(current).every((v, i) => v < indices(old)[i] * 0.5));
+  assert.ok(indices(restored).every((v, i) => v > indices(current)[i] * 1.5 && v < indices(old)[i]));
+  assert.ok(carriers(restored).every((n, i) => Math.abs(n.frequency.value - 200) > Math.abs(carriers(current)[i].frequency.value - 200) &&
+    Math.abs(n.frequency.value - 200) < Math.abs(carriers(old)[i].frequency.value - 200)));
+  const cutoff = ctx => ctx.nodes.find(n => n.kind === 'filter' && n.type === 'lowpass' && n.Q.value === 0.6).frequency.value;
+  assert.ok(cutoff(current) < cutoff(restored) && cutoff(restored) < cutoff(old));
   old.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
   current.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
-  await Promise.all([oldRender, newRender]);
+  restored.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+  await Promise.all([oldRender, newRender, latestRender]);
 });
 
-test('a frozen version-8 performance retains every voice control and both classic room channels', async () => {
+test('most current bell strikes retain inharmonic ratios, with occasional rounded harmonic color', async () => {
+  const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
+  await audio.start(42);
+  let harmonic = 0;
+  for (let seed = 0; seed < 256; seed++) {
+    const ctx = h.contexts[0], offset = ctx.nodes.length;
+    assert.ok(audio.schedule({ at: 2, seed, notes: [{ kind: 'bell', freq: 200, duration: 30,
+      volume: 0.25, tension: 0.12, instability: 0.12, production: { brightness: 0.5, panStart: 0, panEnd: 0 },
+      envelope: { shape: 'original', attack: 0.01, decay: 29.99 } }] }));
+    const modulators = ctx.nodes.slice(offset).filter(n => n.kind === 'oscillator' && n.frequency.value >= 300);
+    assert.ok(modulators.length >= 2);
+    if (modulators.every(n => Number.isInteger(n.frequency.value / 200))) harmonic++;
+  }
+  assert.ok(harmonic > 256 * 0.25 && harmonic < 256 * 0.45);
+  audio.stop(); h.advance(0.2);
+});
+
+for (const version of [8, 9]) test(`a frozen version-${version} performance retains every voice control and both room channels`, async () => {
   const hash = x => require('node:crypto').createHash('sha256').update(x).digest('hex');
-  const expected = require('./fixtures/modular-v8-audio.json');
+  const expected = require(`./fixtures/modular-v${version}-audio.json`);
   const h = modularAudioHarness();
-  const pending = h.sandbox.OpenModularAudio.export(require('./fixtures/modular-v8.json'));
+  const pending = h.sandbox.OpenModularAudio.export(require(`./fixtures/modular-v${version}.json`));
   const ctx = h.contexts[0], impulse = ctx.nodes.find(n => n.kind === 'convolver').buffer;
   assert.equal(hash(JSON.stringify(voiceControls(ctx))), expected.controls);
   assert.deepEqual([0, 1].map(ch => hash(Buffer.from(impulse.getChannelData(ch).buffer))), expected.impulse);

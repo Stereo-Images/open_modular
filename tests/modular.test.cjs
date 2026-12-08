@@ -383,10 +383,10 @@ test('production spreads strikes, gives bright peers darker answers, and shares 
   assert.deepEqual(first, committed, 'already planned strikes do not move');
 });
 
-test('version-9 envelopes survive saving and version-1 through version-8 scores retain their rendering contracts', () => {
+test('version-10 envelopes survive saving and version-1 through version-9 scores retain their rendering contracts', () => {
   const e = make(); join(e, 'a', 81); advance(e, 0, 60);
   const current = e.snapshot(60);
-  assert.equal(current.version, 9);
+  assert.equal(current.version, 10);
   assert.deepEqual(validateScore(JSON.parse(JSON.stringify(current))).events.map(e => e.notes), current.events.map(e => e.notes));
   const v8 = require('./fixtures/modular-v8.json');
   assert.deepEqual(validateScore(v8).events.map(e => e.notes), v8.events.map(e => e.notes));
