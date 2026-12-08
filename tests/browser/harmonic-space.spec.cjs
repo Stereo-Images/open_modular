@@ -189,6 +189,12 @@ test('a fifth player rests while four upper players hold distinct pitches', asyn
     pitches.push((Math.round(12 * Math.log2(Number(status.match(/([\d.]+) Hz$/)[1]) / 121)) % 12 + 12) % 12);
   }
   expect(new Set(pitches).size).toBe(4);
+  // Finish playback before disposing the test's entire browser context.
+  // Closing a live individual window is exercised in the separate trio test.
+  for (const page of pages) {
+    await page.locator('#modularStop').click();
+    await expect(page.locator('#modularPlay')).toBeEnabled();
+  }
 });
 
 test('five-second swells and a warm bass render audible rises, deterministic exports, and complete tails', async ({ page }) => {
