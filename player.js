@@ -505,7 +505,18 @@
   }
 
   // One trajectory per note, shared by its FM partials and both output paths.
-  function createNoteDrift(ctx, destination, wetSend, time, duration, plannedPan, initialPan = 0) {
+  function highpassOutput(ctx, source, frequency, own) {
+    if (!frequency) return source;
+    const filter = own(ctx.createBiquadFilter());
+    filter.type = "highpass";
+    filter.frequency.value = frequency;
+    // Web Audio expresses low/high-pass Q in dB, not as a linear factor.
+    filter.Q.value = 20 * Math.log10(Math.SQRT1_2); // Butterworth: no resonant boost.
+    source.connect(filter);
+    return filter;
+  }
+
+  function createNoteDrift(ctx, destination, wetSend, time, duration, plannedPan, initialPan = 0, highpassHz = 0) {
     const state = spatialStates.get(ctx);
     const random = state.random;
     const pan = trackNode(ctx, ctx.createStereoPanner());
@@ -515,10 +526,12 @@
     const target = plannedPan === undefined ? choosePan(random) : plannedPan;
     if (target !== null) pan.pan.linearRampToValueAtTime(target, time + duration);
     pan.connect(level);
-    level.connect(destination);
-    level.connect(wetSend);
-    registerVoice(ctx, [pan, level], time + duration);
-    if (ctx !== audioContext) state.nodes.push(pan, level);
+    const nodes = [pan, level];
+    const output = highpassOutput(ctx, level, highpassHz, node => { nodes.push(trackNode(ctx, node)); return node; });
+    output.connect(destination);
+    output.connect(wetSend);
+    registerVoice(ctx, nodes, time + duration);
+    if (ctx !== audioContext) state.nodes.push(...nodes);
     return pan;
   }
 
@@ -539,6 +552,7 @@
 
     killAllActiveNodes(audioContext.currentTime);
     bus.resonators?.dispose();
+    for (const node of bus.highpasses) node.disconnect();
     disposeNoteDrift(audioContext);
 
     try { bus.reverbReturn.disconnect(); } catch {}
@@ -560,21 +574,23 @@
     bus = null;
   }
 
-  function buildMixBus(seed = sessionSeed, roomSeconds = 10, roomProfile = "classic") {
+  function buildMixBus(seed = sessionSeed, roomSeconds = 10, roomProfile = "classic", highpass = false) {
     ensureAudioContext();
     teardownBusHard();
 
     // Own each allocation immediately: setup can fail before `bus` exists.
     const nodes = [];
     const own = node => { nodes.push(node); return node; };
+    const highpasses = [], ownHighpass = node => { highpasses.push(node); return own(node); };
     let resonators;
     try {
       const masterGain = own(audioContext.createGain());
       masterGain.gain.value = MASTER_VOL;
-      masterGain.connect(audioContext.destination);
+      const masterOutput = highpassOutput(audioContext, masterGain, highpass ? 12 : 0, ownHighpass);
+      masterOutput.connect(audioContext.destination);
 
       const streamDest = own(audioContext.createMediaStreamDestination());
-      masterGain.connect(streamDest);
+      masterOutput.connect(streamDest);
 
       const reverbPreDelay = own(audioContext.createDelay(0.1));
       reverbPreDelay.delayTime.value = 0.015;
@@ -596,17 +612,18 @@
       // Schedule the whole performance ahead of the current render quantum.
       const origin = audioContext.currentTime + 0.05;
       initializeNoteDrift(audioContext, seed);
-      reverbSend.connect(reverbPreDelay);
-      resonators = createMovingResonators(audioContext, reverbSend, reverbPreDelay, undefined,
+      const sendOutput = highpassOutput(audioContext, reverbSend, highpass ? 60 : 0, ownHighpass);
+      sendOutput.connect(reverbPreDelay);
+      resonators = createMovingResonators(audioContext, sendOutput, reverbPreDelay, undefined,
         roomProfile === "spectral" ? undefined : masterGain, origin, roomProfile);
       reverbPreDelay.connect(reverbNode);
       reverbNode.connect(reverbLP);
-      reverbLP.connect(reverbReturn);
+      highpassOutput(audioContext, reverbLP, highpass ? 40 : 0, ownHighpass).connect(reverbReturn);
       reverbReturn.connect(masterGain);
 
       bus = {
         origin, masterGain, reverbSend, reverbReturn, streamDest,
-        reverbPreDelay, reverbNode, reverbLP, resonators,
+        reverbPreDelay, reverbNode, reverbLP, resonators, highpasses,
         lastVoiceEnd: audioContext.currentTime,
         tailSeconds: reverbNode.buffer.duration + reverbPreDelay.delayTime.value + 0.25 + resonators.tailSeconds
       };
@@ -1132,8 +1149,8 @@
   // Only plain note data is retained. Audio nodes are created near playback time.
   function choosePan(random) { return random() < 0.65 ? (random() * 2 - 1) * 0.22 : null; }
 
-  function planBell(freq, time, duration, volume, instability, tensionAmt, rand, spatialRandom) {
-    freq = clampFreqMin(freq, MELODY_FLOOR_HZ);
+  function planBell(freq, time, duration, volume, instability, tensionAmt, rand, spatialRandom, floor = MELODY_FLOOR_HZ) {
+    freq = clampFreqMin(freq, floor);
 
     const numVoices = 2 + Math.floor(rand() * 2);
     let totalAmp = 0;
@@ -1156,7 +1173,7 @@
 
 
     for (const voice of voices) {
-      voice.frequency = freq + (rand() - 0.5) * (2 + instability * (isFractured ? 15 : 10));
+      voice.frequency = freq + (rand() - 0.5) * (2 + instability * (isFractured ? 15 : 10)) * (floor / MELODY_FLOOR_HZ);
     }
     return { kind: "bell", freq, time, duration, volume, voices, totalAmp, pan: choosePan(spatialRandom) };
   }
@@ -1182,7 +1199,7 @@
     const varied = envelope && envelope.shape !== "original";
     const soundDuration = varied && envelope.shape === "swell-short" ? envelope.attack + envelope.decay : duration;
 
-    const spatialInput = createNoteDrift(ctx, destination, wetSend, time, duration, note.pan, note.panStart);
+    const spatialInput = createNoteDrift(ctx, destination, wetSend, time, duration, note.pan, note.panStart, note.highpassHz);
     voices.forEach(voice => {
       const carrier = trackNode(ctx, ctx.createOscillator());
       const modulator = trackNode(ctx, ctx.createOscillator());
@@ -1270,7 +1287,7 @@
 
     modulator.connect(modGain); modGain.connect(carrier.frequency);
     carrier.connect(ampGain); ampGain.connect(lp);
-    lp.connect(createNoteDrift(ctx, destination, wetSend, time, duration, planned?.pan, planned?.panStart));
+    lp.connect(createNoteDrift(ctx, destination, wetSend, time, duration, planned?.pan, planned?.panStart, planned?.highpassHz));
 
     modulator.start(time); carrier.start(time);
     modulator.stop(time + duration); carrier.stop(time + duration);
@@ -1364,7 +1381,8 @@
       filter.frequency.linearRampToValueAtTime(note.organFilter.end, end);
       amp.connect(filter);
       if (note.organFX) {
-        connectOrganAir(ctx, filter, destination, wetSend, note, time, own);
+        const tone = highpassOutput(ctx, filter, note.highpassHz, own);
+        connectOrganAir(ctx, tone, destination, wetSend, note, time, own);
       } else {
         // Preserve the earlier phaser and routing for version-9/10 scores.
         const output = createNoteDrift(ctx, destination, wetSend, time, note.duration, note.pan, note.panStart);
@@ -1618,7 +1636,7 @@
     const offlineCtx = new OfflineAudioContext(2, Math.ceil(sampleRate * exportDuration), sampleRate);
     const offlineMaster = offlineCtx.createGain();
     offlineMaster.gain.value = MASTER_VOL;
-    offlineMaster.connect(offlineCtx.destination);
+    const highpasses = [], ownHighpass = node => { highpasses.push(node); return node; };
 
     const offlinePreDelay = offlineCtx.createDelay(0.1);
     offlinePreDelay.delayTime.value = 0.015;
@@ -1637,13 +1655,15 @@
 
     let renderedBuffer, offlineResonators;
     try {
+      highpassOutput(offlineCtx, offlineMaster, sessionSnapshot.highpass ? 12 : 0, ownHighpass).connect(offlineCtx.destination);
       initializeNoteDrift(offlineCtx, sessionSnapshot.seed);
-      offlineSend.connect(offlinePreDelay);
-      offlineResonators = createMovingResonators(offlineCtx, offlineSend, offlinePreDelay, exportDuration,
+      const sendOutput = highpassOutput(offlineCtx, offlineSend, sessionSnapshot.highpass ? 60 : 0, ownHighpass);
+      sendOutput.connect(offlinePreDelay);
+      offlineResonators = createMovingResonators(offlineCtx, sendOutput, offlinePreDelay, exportDuration,
         roomProfile === "spectral" ? undefined : offlineMaster, 0, roomProfile);
       offlinePreDelay.connect(offlineReverb);
       offlineReverb.connect(offlineReverbLP);
-      offlineReverbLP.connect(offlineReturn);
+      highpassOutput(offlineCtx, offlineReverbLP, sessionSnapshot.highpass ? 40 : 0, ownHighpass).connect(offlineReturn);
       offlineReturn.connect(offlineMaster);
       automateMix(offlineMaster, offlineSend, 0, sessionSnapshot.density);
       for (const group of sessionSnapshot.groups) renderGroup(offlineCtx, offlineMaster, offlineSend, group, 0);
@@ -1652,6 +1672,7 @@
     } finally {
       offlineResonators?.dispose();
       disposeNoteDrift(offlineCtx);
+      for (const node of highpasses) node.disconnect();
     }
     if (disposed) return;
     exportStatus("Encoding WAV");
@@ -1754,7 +1775,8 @@
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
         const planned = note.kind === "bell"
-          ? planBell(note.freq, time, note.duration, note.volume, note.instability, note.tension, random, spatial)
+          ? planBell(note.freq, time, note.duration, note.volume, note.instability, note.tension, random, spatial,
+              version >= 12 ? 55 : MELODY_FLOOR_HZ)
           : { kind: note.kind, freq: note.freq, time, duration: note.duration, volume: note.volume,
               detune: (random() - 0.5) * 8, pan: choosePan(spatial) };
         if (note.kind === "organ") {
@@ -1766,6 +1788,9 @@
           };
         }
         if (note.envelope) planned.envelope = { ...note.envelope };
+        // Follow each fundamental: remove rumble, while keeping even E0
+        // within about half a dB of its dry level at this stage.
+        if (version >= 12) planned.highpassHz = Math.max(12, Math.min(55, note.freq * 0.3));
         // Version-1 scores have no production plan and retain their original sound.
         if (note.production) {
           const { brightness, panStart, panEnd } = note.production;
@@ -1794,7 +1819,8 @@
       groups.at(-1).ending = true;
       const lastEnd = Math.max(...groups.flatMap(g => g.notes.map(n => n.time + n.duration)));
       const roomSeconds = window.OpenModular.roomSeconds(score.version);
-      return { modular: true, version: score.version, roomSeconds, roomProfile: window.OpenModular.roomProfile(score.version),
+      return { modular: true, version: score.version, highpass: score.version >= 12,
+        roomSeconds, roomProfile: window.OpenModular.roomProfile(score.version),
         seed: score.seed, tone: score.tone, density: 0.12,
         groups, continuation: null, sampleRate: 44100,
         exportDuration: lastEnd + roomSeconds + 0.465,
@@ -1809,7 +1835,7 @@
       if (ctx.state !== "running") throw Error("Audio could not start. Press Play to try again.");
       stopAllManual(true);
       sessionSnapshot = null;
-      buildMixBus(seed, window.OpenModular.roomSeconds(version), window.OpenModular.roomProfile(version));
+      buildMixBus(seed, window.OpenModular.roomSeconds(version), window.OpenModular.roomProfile(version), version >= 12);
       currentVersion = version;
       automateMix(bus.masterGain, bus.reverbSend, bus.origin, 0.12);
       isPlaying = true;

@@ -55,6 +55,9 @@ test('repeated Open clicks launch distinct silent players in one room and keep t
     players.push(player);
     await expect(player).toHaveURL('/modular.html?room=launcher-ensemble');
     await expect(player.locator('#modularPlay')).toBeEnabled();
+    await expect(player.locator('#modularTone')).toHaveAttribute('min', '55');
+    await expect(player.locator('#modularTone')).toHaveAttribute('max', '100');
+    await expect(player.locator('#modularTone')).toHaveAttribute('step', '0.5');
     expect(await player.evaluate(() => modularProbe.contexts.length)).toBe(0);
     expect(await player.evaluate(() => window.opener)).toBe(null);
     await expect(player.getByRole('link', { name: 'Open page' })).toHaveAttribute('href', /index\.html\?room=launcher-ensemble$/);
@@ -62,11 +65,11 @@ test('repeated Open clicks launch distinct silent players in one room and keep t
   expect(players[0]).not.toBe(players[1]);
   await expect(page).toHaveURL('/?room=launcher-ensemble');
   expect(await page.evaluate(() => modularProbe.contexts.length)).toBe(0);
-  await players[0].locator('#modularTone').fill('155');
+  await players[0].locator('#modularTone').fill('77.5');
   await players[0].locator('#modularPlay').click();
-  await expect(players[1].locator('#modularTone')).toHaveValue('155');
+  await expect(players[1].locator('#modularTone')).toHaveValue('77.5');
   await players[1].locator('#modularPlay').click();
-  for (const player of players) await expect(player.locator('#ensembleStatus')).toHaveText('2 voices · 155 Hz');
+  for (const player of players) await expect(player.locator('#ensembleStatus')).toHaveText('2 voices · 77.5 Hz');
 });
 
 test('a blocked Open pop-up keeps the launcher and offers a working player link', async ({ page }) => {
@@ -101,10 +104,10 @@ test('three real windows share tuning, keep their own lengths, and continue afte
   test.setTimeout(90000);
   await open(page, 'trio');
   expect(await page.evaluate(() => modularProbe.contexts.length)).toBe(0);
-  await page.locator('#modularTone').fill('121');
+  await page.locator('#modularTone').fill('60.5');
   await page.locator('#modularLength').selectOption('short');
   await page.locator('#modularPlay').click();
-  await expect(page.locator('#ensembleStatus')).toHaveText('1 voice · 121 Hz');
+  await expect(page.locator('#ensembleStatus')).toHaveText('1 voice · 60.5 Hz');
   await expect(page.locator('#windowStatus')).toHaveText(/Solo · \d+\.\d BPM/);
   const initialBpm = await page.evaluate(() => modularProbe.messages.filter(m => m.type === 'state').at(-1).members[0].bpm);
   const popup = page.waitForEvent('popup');
@@ -112,14 +115,14 @@ test('three real windows share tuning, keep their own lengths, and continue afte
   const second = await popup;
   await expect(second.locator('#modularPlay')).toBeEnabled();
   expect(await second.evaluate(() => modularProbe.contexts.length)).toBe(0);
-  await expect(second.locator('#modularTone')).toHaveValue('121');
+  await expect(second.locator('#modularTone')).toHaveValue('60.5');
   await second.locator('#modularLength').selectOption('long');
   await second.locator('#modularPlay').click();
   const third = await context.newPage();
   await open(third, 'trio');
   await third.locator('#modularPlay').click();
   for (const p of [page, second, third]) {
-    await expect(p.locator('#ensembleStatus')).toHaveText('3 voices · 121 Hz');
+    await expect(p.locator('#ensembleStatus')).toHaveText('3 voices · 60.5 Hz');
     await expect.poll(() => p.evaluate(() => modularProbe.starts.length), { timeout: 10000 }).toBeGreaterThan(0);
   }
   const state = await third.evaluate(() => modularProbe.messages.filter(m => m.type === 'state').at(-1));
@@ -127,11 +130,11 @@ test('three real windows share tuning, keep their own lengths, and continue afte
   expect(state.members[0].bpm).toBe(initialBpm);
   expect(new Set(state.members.map(m => m.bpm)).size).toBe(3);
   await page.close();
-  await expect(third.locator('#ensembleStatus')).toHaveText('2 voices · 121 Hz');
+  await expect(third.locator('#ensembleStatus')).toHaveText('2 voices · 60.5 Hz');
   const count = await third.evaluate(() => modularProbe.starts.length);
   await expect.poll(() => third.evaluate(() => modularProbe.starts.length), { timeout: 45000 }).toBeGreaterThan(count);
   await second.locator('#modularStop').click();
-  await expect(third.locator('#ensembleStatus')).toHaveText('1 voice · 121 Hz');
+  await expect(third.locator('#ensembleStatus')).toHaveText('1 voice · 60.5 Hz');
   await expect(third.locator('#windowStatus')).toContainText('Solo');
   const remaining = await third.evaluate(() => modularProbe.messages.filter(m => m.type === 'state').at(-1).members[0]);
   expect(remaining.bpm).toBe(state.members[2].bpm);
@@ -202,14 +205,14 @@ test('Stop during startup cancels joining; a paused audio context leaves the ens
 test('room names isolate ensembles and blocked popups offer a usable link', async ({ page, context }) => {
   await page.addInitScript(() => { window.open = () => null; });
   await open(page, 'separate-a');
-  await page.locator('#modularTone').fill('110');
+  await page.locator('#modularTone').fill('55');
   await page.locator('#modularPlay').click();
   const second = await context.newPage();
   await open(second, 'separate-b');
-  await second.locator('#modularTone').fill('200');
+  await second.locator('#modularTone').fill('100');
   await second.locator('#modularPlay').click();
-  await expect(page.locator('#ensembleStatus')).toHaveText('1 voice · 110 Hz');
-  await expect(second.locator('#ensembleStatus')).toHaveText('1 voice · 200 Hz');
+  await expect(page.locator('#ensembleStatus')).toHaveText('1 voice · 55 Hz');
+  await expect(second.locator('#ensembleStatus')).toHaveText('1 voice · 100 Hz');
   await page.locator('#addWindow').click();
   await expect(page.locator('#popupFallback')).toBeVisible();
   await expect(page.locator('#popupFallback')).toHaveAttribute('href', /modular\.html\?room=separate-a$/);

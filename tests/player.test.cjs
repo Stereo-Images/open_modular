@@ -402,10 +402,7 @@ test('spectral rooms darken their late tail and never reuse the classic 25-secon
 });
 
 test('organ registration, phasing, envelopes, and E1 bass share live/replay/export controls and release all nodes', async () => {
-  const e = new (require('../modular-core.js').Ensemble)({ seed: 42, tone: 110, now: 0 });
-  for (let i = 0; i < 4; i++) e.join('w' + i, { seed: (42 ^ (81 + i * 136)) >>> 0, length: 'infinite', now: 0 });
-  for (let t = 0; t < 90; t += 0.2) e.plan(t);
-  const event = structuredClone(e.events.find(e => e.notes.length > 1));
+  const event = structuredClone(require('./fixtures/modular-v10.json').events.find(e => e.notes.length > 1));
   event.notes[0].freq = 41.2;
   const score = { format: 'open-modular', version: 10, seed: 42, tone: 110, events: [{ ...event, time: 0 }] };
   const live = modularAudioHarness(), replay = modularAudioHarness();
@@ -460,7 +457,7 @@ test('organ flange, 40% filter motion, and wet-only air match live/replay/export
   const event = { ...structuredClone(saved.events.find(e => e.notes.length > 1)), time: 0 };
   const score = { ...saved, version: 11, events: [event] };
   const live = modularAudioHarness(), replay = modularAudioHarness();
-  await live.sandbox.OpenModularAudio.start(score.seed);
+  await live.sandbox.OpenModularAudio.start(score.seed, score.version);
   assert.ok(live.sandbox.OpenModularAudio.schedule({ ...event, at: 2.5 }));
   await replay.sandbox.OpenModularAudio.replay(score);
   const pending = replay.sandbox.OpenModularAudio.export(score), offline = replay.contexts[1];
@@ -581,7 +578,80 @@ test('most current bell strikes retain inharmonic ratios, with occasional rounde
   audio.stop(); h.advance(0.2);
 });
 
-for (const version of [8, 9, 10]) test(`a frozen version-${version} performance retains every voice control and both room channels`, async () => {
+test('octave-down voices and high-pass routes agree in live, replay, and export while preserving legacy pitch', async () => {
+  const legacy = require('./fixtures/modular-v11.json');
+  const event = structuredClone(legacy.events.find(e => e.notes.length > 1));
+  event.time = 0;
+  event.notes[0].freq = 41.2;
+  const bell = structuredClone(legacy.events.find(e => e.notes[0].kind === 'bell'));
+  bell.time = 1;
+  bell.notes[0].freq = 110;
+  const oldScore = { ...legacy, events: [event, bell] };
+  const score = { ...oldScore, version: 12, tone: oldScore.tone / 2,
+    events: oldScore.events.map(e => ({ ...e, notes: e.notes.map(n => ({ ...n, freq: n.freq / 2 })) })) };
+  const old = modularAudioHarness(), live = modularAudioHarness(), replay = modularAudioHarness();
+  const oldPending = old.sandbox.OpenModularAudio.export(oldScore), oldCtx = old.contexts[0];
+  await live.sandbox.OpenModularAudio.start(score.seed);
+  for (const e of score.events) assert.ok(live.sandbox.OpenModularAudio.schedule({ ...e, at: e.time + 2.5 }));
+  await replay.sandbox.OpenModularAudio.replay(score);
+  replay.advance(1.2); // Let the replay scheduler create the second event.
+  const pending = replay.sandbox.OpenModularAudio.export(score), offline = replay.contexts[1];
+  const oscillators = ctx => ctx.nodes.filter(n => n.kind === 'oscillator' && n.frequency.value >= 1);
+  const before = oscillators(oldCtx), after = oscillators(offline);
+  assert.equal(after.length, before.length);
+  after.forEach((n, i) => {
+    assert.equal(n.frequency.value, before[i].frequency.value / 2, 'every carrier, FM modulator, and organ harmonic moves exactly one octave');
+    assert.equal(n.detune.value, before[i].detune.value);
+    assert.deepEqual(n.detune.events, before[i].detune.events);
+    assert.equal(n.startTime, before[i].startTime); assert.equal(n.stopTime, before[i].stopTime);
+  });
+  assert.ok(after.some(n => n.frequency.value === 20.6), 'E0 bass is not clamped back to E1');
+  assert.ok(after.some(n => n.frequency.value > 54 && n.frequency.value < 56), 'A1 bell is not clamped back to A2');
+  const controls = voiceControls(offline);
+  assert.deepEqual(voiceControls(live.contexts[0], 2.5), controls);
+  assert.deepEqual(voiceControls(replay.contexts[0], replay.api.state().bus.origin), controls);
+  const highpasses = ctx => ctx.nodes.filter(n => n.kind === 'filter' && n.type === 'highpass' && n.frequency.value < 100);
+  const expected = [12, 60, 40, ...score.events.flatMap(e => e.notes.map(n => Math.max(12, Math.min(55, n.freq * 0.3))))];
+  for (const ctx of [live.contexts[0], replay.contexts[0], offline]) {
+    assert.deepEqual(highpasses(ctx).map(n => n.frequency.value), expected);
+    assert.ok(highpasses(ctx).every(n => n.Q.value === 20 * Math.log10(Math.SQRT1_2)));
+  }
+  assert.equal(highpasses(oldCtx).length, 0, 'legacy playback has no new filters');
+  const bus = live.api.state().bus;
+  const voiceFilters = new Set(highpasses(live.contexts[0]).slice(3));
+  const reachable = (node, target, blocked = new Set(), seen = new Set()) => {
+    if (blocked.has(node)) return false;
+    if (node === target) return true;
+    if (seen.has(node)) return false;
+    seen.add(node);
+    return (node.connections || []).some(next => reachable(next, target, blocked, seen));
+  };
+  for (const source of oscillators(live.contexts[0])) {
+    // FM modulators terminate at an AudioParam, not at a signal input.
+    if (!reachable(source, bus.masterGain)) continue;
+    assert.ok(reachable(source, bus.reverbSend));
+    assert.ok(!reachable(source, bus.masterGain, voiceFilters), 'no dry instrument bypass');
+    assert.ok(!reachable(source, bus.reverbSend, voiceFilters), 'no wet instrument bypass');
+  }
+  assert.equal(bus.masterGain.connections.length, 1);
+  assert.equal(bus.masterGain.connections[0].frequency.value, 12);
+  assert.ok(bus.masterGain.connections[0].connections.includes(bus.streamDest), 'recording gets the same final filter');
+  assert.equal(bus.reverbSend.connections[0].frequency.value, 60);
+  assert.equal(bus.reverbLP.connections[0].frequency.value, 40);
+  const duration = Math.max(...score.events.flatMap(e => e.notes.map(n => e.time + n.duration)));
+  assert.ok(offline.length / offline.sampleRate >= duration + 25.465);
+  for (const ctx of [offline, oldCtx]) ctx.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+  await Promise.all([pending, oldPending]);
+  assert.ok(highpasses(offline).every(n => n.disconnected));
+  replay.advance(duration + 26);
+  assert.equal(replay.api.state().nodes, 0);
+  assert.ok(highpasses(replay.contexts[0]).every(n => n.disconnected));
+  live.sandbox.OpenModularAudio.stop(); live.advance(0.2);
+  assert.equal(live.api.state().nodes, 0);
+  assert.ok(highpasses(live.contexts[0]).every(n => n.disconnected));
+});
+
+for (const version of [8, 9, 10, 11]) test(`a frozen version-${version} performance retains every voice control and both room channels`, async () => {
   const hash = x => require('node:crypto').createHash('sha256').update(x).digest('hex');
   const expected = require(`./fixtures/modular-v${version}-audio.json`);
   const h = modularAudioHarness();
@@ -613,7 +683,7 @@ test('modular audio maps each future event to its own clock and drops late event
 
 test('modular score replay and WAV share all planned voice parameters and finish their tails', async () => {
   const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
-  const e = new h.sandbox.OpenModular.Ensemble({ seed: 42, tone: 121, now: 0 });
+  const e = new h.sandbox.OpenModular.Ensemble({ seed: 42, tone: 60.5, now: 0 });
   e.join('a', { seed: 81, length: 'short', now: 0 });
   e.join('b', { seed: 217, length: 'infinite', now: 0 });
   for (let t = 0; t < 45; t += 0.2) e.plan(t);
@@ -656,7 +726,7 @@ test('modular brightness controls FM depth and filtering; strikes start at their
       duration: 20, volume: 0.25, tension: 0.12, instability: 0.12, ...(production ? { production } : {}) }] });
     const nodes = ctx.nodes.slice(before);
     return { pan: nodes.find(n => n.kind === 'panner').pan.events,
-      cutoffs: nodes.filter(n => n.kind === 'filter').map(n => n.frequency.value),
+      cutoffs: nodes.filter(n => n.kind === 'filter' && n.type === 'lowpass').map(n => n.frequency.value),
       indices: nodes.filter(n => n.kind === 'gain' && n.gain.events[0]?.[1] > 1).map(n => n.gain.events[0][1]) };
   }
   const bright = strike({ brightness: 0.78, panStart: -0.5, panEnd: -0.46 });

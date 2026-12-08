@@ -3,12 +3,18 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 11;
+  const VERSION = 12;
   const MAX_MEMBERS = 8;
   const MAX_UPPER_VOICES = 4;
   const MAX_BELL_ATTACKS = 15;
-  const BASS_FLOOR = 41.2;
-  const bassFloor = version => version >= 9 ? BASS_FLOOR : version >= 6 ? 65.41 : 87.31;
+  const BELL_FLOOR = 55, BELL_CEILING = 207.65;
+  const BASS_FLOOR = 20.6, BASS_CEILING = 87.31;
+  const bassFloor = version => version >= 12 ? BASS_FLOOR : version >= 9 ? 41.2 : version >= 6 ? 65.41 : 87.31;
+  const registerScale = version => version >= 12 ? 0.5 : 1;
+  const validTone = (tone, version = VERSION) => {
+    const scale = registerScale(version);
+    return typeof tone === "number" && Number.isInteger(tone / scale) && tone >= 110 * scale && tone <= 200 * scale;
+  };
   const SCORE_SECONDS = 1800;
   const MIN_BPM = 60 / 15.5;
   const MAX_BPM = 20;
@@ -104,7 +110,7 @@
     const anchor = member.lastSemi ?? 12 * Math.log2(center / tone);
     let index = nearestScaleIndex(anchor, key);
     const freq = tone * Math.pow(2, anchor / 12);
-    const upChance = freq >= 415.30 * 0.8 ? 0.15 : freq <= 110 * 1.2 ? 0.85 : 0.5;
+    const upChance = freq >= BELL_CEILING * 0.8 ? 0.15 : freq <= BELL_FLOOR * 1.2 ? 0.85 : 0.5;
     index += rng() < upChance ? 1 : -1;
     if ((phraseStep === 14 && rng() < 0.7) || (phraseStep === 15 && rng() < 0.35)) {
       const degree = ((index % 7) + 7) % 7;
@@ -114,8 +120,8 @@
       index += delta;
     }
     // Fold into the bell range on scale tones, without chromatic floor clamps.
-    while (tone * Math.pow(2, scaleSemi(index, key) / 12) > 415.30) index -= 7;
-    while (tone * Math.pow(2, scaleSemi(index, key) / 12) < 110) index++;
+    while (tone * Math.pow(2, scaleSemi(index, key) / 12) > BELL_CEILING) index -= 7;
+    while (tone * Math.pow(2, scaleSemi(index, key) / 12) < BELL_FLOOR) index++;
     return scaleSemi(index, key);
   }
   function prominent(note, at) {
@@ -187,7 +193,7 @@
 
   class Ensemble {
     constructor({ seed, tone, now }) {
-      if (!Number.isInteger(tone) || tone < 110 || tone > 200) throw Error("Choose a root from 110 to 200 Hz.");
+      if (!validTone(tone)) throw Error("Choose a root from 55 to 100 Hz in 0.5 Hz steps.");
       this.seed = seed >>> 0;
       this.tone = tone;
       this.rng = random(this.seed);
@@ -327,7 +333,7 @@
     roles() {
       const playing = this.activeUpper();
       return new Map(playing.map((m, i) => [m.id, {
-        center: playing.length === 1 ? 220 : 145 * Math.pow(340 / 145, i / (playing.length - 1)),
+        center: playing.length === 1 ? 110 : 72.5 * Math.pow(170 / 72.5, i / (playing.length - 1)),
         pan: playing.length === 1 ? 0 : -0.5 + i / (playing.length - 1),
         name: playing.length === 1 ? "Solo" : i === 0 ? "Lower voice" : i === playing.length - 1 ? "Upper voice" : "Middle voice"
       }]));
@@ -357,7 +363,7 @@
       const options = [];
       for (let semi = -12; semi <= 24; semi++) {
         const freq = this.tone * Math.pow(2, semi / 12);
-        if (freq < 110 || freq > 415.30 || (bass && semi < bass.semi) ||
+        if (freq < BELL_FLOOR || freq > BELL_CEILING || (bass && semi < bass.semi) ||
             !scale.includes(pc(semi)) || others.some(n => pc(n.semi) === pc(semi)) ||
             !compatible(semi, others, tones, scale)) continue;
         const upper = [...others, { semi }];
@@ -389,7 +395,7 @@
       const pool = [];
       for (let semi = -12; semi <= 24; semi++) {
         const freq = this.tone * 2 ** (semi / 12), distance = semi - bass.semi;
-        if (freq >= 110 && freq <= 415.30 && distance > 0 && scale.includes(pc(semi)) &&
+        if (freq >= BELL_FLOOR && freq <= BELL_CEILING && distance > 0 && scale.includes(pc(semi)) &&
             bass.tones.includes(pc(distance)) && (pc(distance) !== 11 || distance >= 11) &&
             (pc(distance) !== 6 || distance >= 18)) pool.push({ semi });
       }
@@ -479,11 +485,11 @@
       const ringing = includeRinging ? this.sounding.filter(n => n.kind === "bell" && prominent(n, at)) : [];
       const options = [];
       const lowest = Math.ceil(12 * Math.log2(BASS_FLOOR / this.tone));
-      const highest = Math.floor(12 * Math.log2(174.62 / this.tone));
+      const highest = Math.floor(12 * Math.log2(BASS_CEILING / this.tone));
       for (let semi = lowest; semi <= highest; semi++) {
         const freq = this.tone * Math.pow(2, semi / 12), root = pc(semi);
         const borrowed = !scale.includes(root);
-        if (freq < BASS_FLOOR || freq > 174.62 || pcs.includes(root) ||
+        if (freq < BASS_FLOOR || freq > BASS_CEILING || pcs.includes(root) ||
             held.some(n => n.semi <= semi) || (borrowed && root !== borrowedRoot)) continue;
         const notes = [...held, ...ringing];
         const families = BASS_FAMILIES.filter(f => (!borrowed || f.name === "maj9") && notes.every(n =>
@@ -494,7 +500,7 @@
         const family = families.sort((a, b) => rank(b) - rank(a))[0];
         const movement = this.lastBassSemi === null ? 0 : Math.abs(semi - this.lastBassSemi);
         options.push({ value: { semi, borrowed, family: family.name, tones: family.tones },
-          weight: Math.exp(-movement / 9) * rank(family) * Math.pow(75 / freq, 0.7) });
+          weight: Math.exp(-movement / 9) * rank(family) * Math.pow(37.5 / freq, 0.7) });
       }
       return options;
     }
@@ -515,8 +521,8 @@
       const sounding = [...held, ...this.sounding.filter(n => n.kind === "bell" && prominent(n, at))];
       if (low) sounding.push({ semi: bass.semi });
       const intervals = [0, ...guides];
-      const floor = low ? 41.2 : 82.4, ceiling = low ? 261.625 : 523.25;
-      const targets = [110, 190, 260, 330, 390].map(freq => low ? freq / 2 : freq);
+      const floor = low ? 20.6 : 41.2, ceiling = low ? 130.8125 : 261.625;
+      const targets = [55, 95, 130, 165, 195].map(freq => low ? freq / 2 : freq);
       const pools = intervals.map((interval, index) => {
         const options = [];
         for (let semi = Math.ceil(12 * Math.log2(floor / this.tone)); semi <= 30; semi++) {
@@ -537,7 +543,7 @@
           // the same chord, even when the organ reaches beneath its register.
           if (low && ((notes.length && option.semi <= notes[0]) || [...notes, bass.semi].some(semi =>
               option.semi !== semi && Math.abs(option.semi - semi) < 3 &&
-              this.tone * 2 ** (Math.max(option.semi, semi) / 12) < 110))) continue;
+              this.tone * 2 ** (Math.max(option.semi, semi) / 12) < BELL_FLOOR))) continue;
           const result = fill([...notes, option.semi]);
           if (result) return result;
         }
@@ -741,10 +747,11 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, VERSION].includes(input.version) ||
-        !seed(input.seed) || !Number.isInteger(input.tone) || !number(input.tone, 110, 200) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, VERSION].includes(input.version) ||
+        !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
+    const scale = registerScale(input.version);
     let previous = -1;
     const attacks = [];
     const events = input.events.map((e, i) => {
@@ -761,8 +768,8 @@
           : input.version >= 6 ? e.notes.length === 1 && ["bell", "bass"].includes(n?.kind)
           : n?.kind === (j === 0 ? "bell" : "bass");
         if (!n || !kindValid ||
-            !number(n.freq, n.kind === "bell" ? 110 : n.kind === "organ" ? (input.version >= 10 ? 41.2 : 82.4) : bassFloor(input.version),
-              n.kind === "organ" ? 523.25 : input.version >= 6 && n.kind === "bass" ? 174.62 : 415.30) ||
+            !number(n.freq, n.kind === "bell" ? 110 * scale : n.kind === "organ" ? (input.version >= 10 ? 41.2 : 82.4) * scale : bassFloor(input.version),
+              (n.kind === "organ" ? 523.25 : input.version >= 6 && n.kind === "bass" ? 174.62 : 415.30) * scale) ||
             !number(n.duration, n.kind === "organ" ? 55 : 5, n.kind === "organ" ? 75 : input.version >= 8 && n.kind === "bell" ? 60 : 40) ||
             !number(n.volume, 0, n.kind === "organ" ? (input.version >= 10 ? 0.0125 : 0.025) : 0.5) ||
             !number(n.tension, 0, 1) || !number(n.instability, 0, 1)) fail();
@@ -806,7 +813,7 @@
     });
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
-  const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BASS_FLOOR, bassFloor, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, clock, random, bellEnvelope,
+  const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, clock, random, bellEnvelope,
     melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;

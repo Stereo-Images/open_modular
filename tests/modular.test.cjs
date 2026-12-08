@@ -14,7 +14,7 @@ function advance(ensemble, from, to, step = 0.2) {
   }
   return { events, ended };
 }
-function make(seed = 42, tone = 121) { return new Ensemble({ seed, tone, now: 0 }); }
+function make(seed = 42, tone = 60.5) { return new Ensemble({ seed, tone, now: 0 }); }
 function join(e, id, seed, now = 0, length = 'infinite') { e.join(id, { seed, now, length }); }
 function onPulse(event, member) {
   if (event.notes[0].kind !== 'bell') return; // Delayed bass entries have their own clock.
@@ -83,7 +83,7 @@ test('only voices in the meeting may change pitch; another active voice holds it
   assert.ok(events.some(n => n.motion === 'alignment'));
   const third = events.filter(n => n.performer === 'c');
   assert.ok(third.length);
-  assert.ok(third.every(n => n.notes[0].freq === 121 * 2 ** (4 / 12) && !n.alignment));
+  assert.ok(third.every(n => n.notes[0].freq === 60.5 * 2 ** (4 / 12) && !n.alignment));
 });
 
 test('a sustained alignment counts once until the voices separate and encounter one another again', () => {
@@ -125,7 +125,7 @@ test('removing a partner before an encounter leaves the remaining pitch and harm
   fixedVoice(e, 'a'); fixedVoice(e, 'b', { phase: 10.05, semi: 7 });
   e.leave('b', 7);
   const events = advance(e, 7.5, 120).events;
-  assert.ok(events.every(n => n.performer === 'a' && n.notes[0].freq === 121 && !n.alignment));
+  assert.ok(events.every(n => n.performer === 'a' && n.notes[0].freq === 60.5 && !n.alignment));
   assert.equal(e.harmonySerial, 0);
 });
 
@@ -161,7 +161,7 @@ test('timed voices end on their held pitch without requiring a meeting or adding
 
 test('upper pitch changes still need real coincident strikes; rotating entries and delayed bass are separate', () => {
   let changes = 0, basses = 0;
-  for (const tone of [110, 121, 200]) for (const count of [2, 3, 8]) {
+  for (const tone of [55, 60.5, 100]) for (const count of [2, 3, 8]) {
     const e = make(42, tone);
     for (let i = 0; i < count; i++) join(e, `w${i}`, 81 + i * 136);
     const events = advance(e, 0, 1800).events, last = new Map();
@@ -213,7 +213,7 @@ test('independent voices keep steady, distinct pulses and different melodic cont
 });
 
 test('prominent overlaps protect other voices while allowing own steps and spaced scale sevenths', () => {
-  for (const tone of [110, 121, 200]) for (const seed of [1, 42, 54325756, 0xffffffff]) {
+  for (const tone of [55, 60.5, 100]) for (const seed of [1, 42, 54325756, 0xffffffff]) {
     const e = make(seed, tone);
     join(e, 'a', seed ^ 100); join(e, 'b', seed ^ 200); join(e, 'c', seed ^ 300);
     const { events } = advance(e, 0, 1800);
@@ -222,7 +222,7 @@ test('prominent overlaps protect other voices while allowing own steps and space
     const previous = new Map();
     for (const event of events) {
       for (const note of event.notes) {
-        assert.ok(note.freq >= (note.kind === 'bell' ? 110 : BASS_FLOOR) && note.freq <= (note.kind === 'organ' ? 523.25 : 415.3));
+        assert.ok(note.freq >= (note.kind === 'bell' ? 55 : BASS_FLOOR) && note.freq <= (note.kind === 'organ' ? 261.625 : 207.65));
         const semi = Math.round(12 * Math.log2(note.freq / tone));
         for (const old of sounding.filter(n => n.until > event.at)) {
           const interval = ((semi - old.semi) % 12 + 12) % 12;
@@ -383,10 +383,10 @@ test('production spreads strikes, gives bright peers darker answers, and shares 
   assert.deepEqual(first, committed, 'already planned strikes do not move');
 });
 
-test('version-11 envelopes survive saving and version-1 through version-10 scores retain their rendering contracts', () => {
+test('version-12 envelopes survive saving and version-1 through version-11 scores retain their rendering contracts', () => {
   const e = make(); join(e, 'a', 81); advance(e, 0, 60);
   const current = e.snapshot(60);
-  assert.equal(current.version, 11);
+  assert.equal(current.version, 12);
   assert.deepEqual(validateScore(JSON.parse(JSON.stringify(current))).events.map(e => e.notes), current.events.map(e => e.notes));
   const v8 = require('./fixtures/modular-v8.json');
   assert.deepEqual(validateScore(v8).events.map(e => e.notes), v8.events.map(e => e.notes));
@@ -454,8 +454,8 @@ test('melodic proposals use their own randomness and turn away from register edg
   for (const lastSemi of [0, 20]) {
     const a = { step: 2, lastSemi, melodyRng: random(8) };
     const b = { ...a, melodyRng: random(8), rng: () => 0.99, peerPitches: new Map([['peer', 5]]) };
-    const notes = Array.from({ length: 100 }, () => melodicTarget(a, 121, 0, 220));
-    assert.deepEqual(notes, Array.from({ length: 100 }, () => melodicTarget(b, 121, 0, 220)));
+    const notes = Array.from({ length: 100 }, () => melodicTarget(a, 60.5, 0, 110));
+    assert.deepEqual(notes, Array.from({ length: 100 }, () => melodicTarget(b, 60.5, 0, 110)));
     const inward = notes.filter(n => lastSemi === 0 ? n > lastSemi : n < lastSemi);
     assert.ok(inward.length > 70);
   }
@@ -513,9 +513,9 @@ test('shared coordinator survives the first window, expires a frozen voice, and 
     return { messages, send(data) { port.onmessage({ data }); } };
   }
   const a = connect(), b = connect();
-  a.send({ type: 'join', tone: 121, length: 'infinite' });
-  b.send({ type: 'join', tone: 200, length: 'infinite' });
-  assert.equal(b.messages.find(n => n.type === 'joined').tone, 121);
+  a.send({ type: 'join', tone: 60.5, length: 'infinite' });
+  b.send({ type: 'join', tone: 100, length: 'infinite' });
+  assert.equal(b.messages.find(n => n.type === 'joined').tone, 60.5);
   a.send({ type: 'disconnect' });
   for (now = 0.2; now < 20; now += 0.2) { b.send({ type: 'ping' }); tick(); }
   assert.ok(b.messages.some(n => n.type === 'event' && n.event.performer === 'w2'));
@@ -523,6 +523,6 @@ test('shared coordinator survives the first window, expires a frozen voice, and 
   assert.ok(b.messages.some(n => n.type === 'left' && n.reason.includes('paused')));
   b.send({ type: 'ping' }); now = 32; tick();
   assert.equal(b.messages.filter(n => n.type === 'state').at(-1).members.length, 0);
-  b.send({ type: 'join', tone: 200, length: 'infinite' });
-  assert.equal(b.messages.filter(n => n.type === 'joined').at(-1).tone, 200);
+  b.send({ type: 'join', tone: 100, length: 'infinite' });
+  assert.equal(b.messages.filter(n => n.type === 'joined').at(-1).tone, 100);
 });
