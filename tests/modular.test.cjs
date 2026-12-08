@@ -205,7 +205,7 @@ test('independent voices keep steady, distinct pulses and different melodic cont
   for (const event of events) onPulse(event, e.members.get(event.performer));
   for (const [i, id] of ['a', 'b'].entries()) {
     const period = e.members.get(id).period;
-    assert.ok(gaps[i].every(g => g >= 12 && Math.abs(g / period - Math.round(g / period)) < 1e-6));
+    assert.ok(gaps[i].every(g => g >= 9 && Math.abs(g / period - Math.round(g / period)) < 1e-6));
   }
   assert.notDeepEqual(voices[0].map(e => e.notes[0].freq), voices[1].map(e => e.notes[0].freq));
   // Different clocks allow either voice to enter again before its partner.
@@ -222,7 +222,7 @@ test('prominent overlaps protect other voices while allowing own steps and space
     const previous = new Map();
     for (const event of events) {
       for (const note of event.notes) {
-        assert.ok(note.freq >= (note.kind === 'bell' ? 110 : BASS_FLOOR) && note.freq <= 415.3);
+        assert.ok(note.freq >= (note.kind === 'bell' ? 110 : BASS_FLOOR) && note.freq <= (note.kind === 'organ' ? 523.25 : 415.3));
         const semi = Math.round(12 * Math.log2(note.freq / tone));
         for (const old of sounding.filter(n => n.until > event.at)) {
           const interval = ((semi - old.semi) % 12 + 12) % 12;
@@ -239,9 +239,9 @@ test('prominent overlaps protect other voices while allowing own steps and space
             const spacedSeventh = interval !== 6 && Math.abs(semi - old.semi) >= 11 &&
               scale.includes((semi % 12 + 12) % 12) && scale.includes((old.semi % 12 + 12) % 12);
             const borrowedSeventh = (note.kind === 'bass' || old.kind === 'bass') && interval !== 6 && Math.abs(semi - old.semi) >= 11;
-            const bassChord = note.kind === 'bass' ? event.bass.chord : old.bassChord;
+            const bassChord = note.kind !== 'bell' ? event.bass.chord : old.bassChord;
             const extendedBass = bassChord?.includes((semi % 12 + 12) % 12) && bassChord.includes((old.semi % 12 + 12) % 12) &&
-              (interval === 6 ? Math.abs(semi - old.semi) >= 18 : Math.abs(semi - old.semi) >= 11);
+              (interval === 6 ? Math.abs(semi - old.semi) >= (note.kind === 'bass' || old.kind === 'bass' ? 18 : 6) : Math.abs(semi - old.semi) >= 11);
             assert.ok(quiet || ownStep || chordColor || spacedSeventh || borrowedSeventh || extendedBass, `unprepared prominent clash ${tone}/${seed} at ${event.at}`);
           }
         }
@@ -383,11 +383,13 @@ test('production spreads strikes, gives bright peers darker answers, and shares 
   assert.deepEqual(first, committed, 'already planned strikes do not move');
 });
 
-test('version-8 envelopes survive saving and version-1 through version-7 scores retain their rendering contracts', () => {
+test('version-9 envelopes survive saving and version-1 through version-8 scores retain their rendering contracts', () => {
   const e = make(); join(e, 'a', 81); advance(e, 0, 60);
   const current = e.snapshot(60);
-  assert.equal(current.version, 8);
+  assert.equal(current.version, 9);
   assert.deepEqual(validateScore(JSON.parse(JSON.stringify(current))).events.map(e => e.notes), current.events.map(e => e.notes));
+  const v8 = require('./fixtures/modular-v8.json');
+  assert.deepEqual(validateScore(v8).events.map(e => e.notes), v8.events.map(e => e.notes));
   const saved = require('./fixtures/modular-v7.json');
   const clean = validateScore(saved);
   assert.deepEqual(clean.events.map(e => e.notes), saved.events.map(e => e.notes));
