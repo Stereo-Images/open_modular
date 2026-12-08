@@ -633,9 +633,10 @@ test('octave-down voices and high-pass routes agree in live, replay, and export 
     assert.ok(!reachable(source, bus.masterGain, voiceFilters), 'no dry instrument bypass');
     assert.ok(!reachable(source, bus.reverbSend, voiceFilters), 'no wet instrument bypass');
   }
-  assert.equal(bus.masterGain.connections.length, 1);
-  assert.equal(bus.masterGain.connections[0].frequency.value, 12);
-  assert.ok(bus.masterGain.connections[0].connections.includes(bus.streamDest), 'recording gets the same final filter');
+  assert.equal(bus.masterInput.frequency.value, 12);
+  assert.deepEqual(bus.masterInput.connections, [bus.masterGain]);
+  assert.ok(bus.masterGain.connections.includes(bus.streamDest), 'recording gets the same filtered final mix');
+  assert.ok(bus.masterGain.connections.includes(live.contexts[0].destination), 'the final fade follows the filter for click-free Stop');
   assert.equal(bus.reverbSend.connections[0].frequency.value, 60);
   assert.equal(bus.reverbLP.connections[0].frequency.value, 40);
   const duration = Math.max(...score.events.flatMap(e => e.notes.map(n => e.time + n.duration)));

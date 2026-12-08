@@ -505,13 +505,18 @@
   }
 
   // One trajectory per note, shared by its FM partials and both output paths.
-  function highpassOutput(ctx, source, frequency, own) {
-    if (!frequency) return source;
+  function createHighpass(ctx, frequency, own) {
     const filter = own(ctx.createBiquadFilter());
     filter.type = "highpass";
     filter.frequency.value = frequency;
     // Web Audio expresses low/high-pass Q in dB, not as a linear factor.
     filter.Q.value = 20 * Math.log10(Math.SQRT1_2); // Butterworth: no resonant boost.
+    return filter;
+  }
+
+  function highpassOutput(ctx, source, frequency, own) {
+    if (!frequency) return source;
+    const filter = createHighpass(ctx, frequency, own);
     source.connect(filter);
     return filter;
   }
@@ -586,11 +591,14 @@
     try {
       const masterGain = own(audioContext.createGain());
       masterGain.gain.value = MASTER_VOL;
-      const masterOutput = highpassOutput(audioContext, masterGain, highpass ? 12 : 0, ownHighpass);
-      masterOutput.connect(audioContext.destination);
+      // Keep the final fade after all recursive filters, so Stop also fades
+      // their residual signal before the graph is disconnected.
+      const masterInput = highpass ? createHighpass(audioContext, 12, ownHighpass) : masterGain;
+      if (highpass) masterInput.connect(masterGain);
+      masterGain.connect(audioContext.destination);
 
       const streamDest = own(audioContext.createMediaStreamDestination());
-      masterOutput.connect(streamDest);
+      masterGain.connect(streamDest);
 
       const reverbPreDelay = own(audioContext.createDelay(0.1));
       reverbPreDelay.delayTime.value = 0.015;
@@ -619,10 +627,10 @@
       reverbPreDelay.connect(reverbNode);
       reverbNode.connect(reverbLP);
       highpassOutput(audioContext, reverbLP, highpass ? 40 : 0, ownHighpass).connect(reverbReturn);
-      reverbReturn.connect(masterGain);
+      reverbReturn.connect(masterInput);
 
       bus = {
-        origin, masterGain, reverbSend, reverbReturn, streamDest,
+        origin, masterGain, masterInput, reverbSend, reverbReturn, streamDest,
         reverbPreDelay, reverbNode, reverbLP, resonators, highpasses,
         lastVoiceEnd: audioContext.currentTime,
         tailSeconds: reverbNode.buffer.duration + reverbPreDelay.delayTime.value + 0.25 + resonators.tailSeconds
@@ -1454,7 +1462,7 @@
       const start = sessionStartTime + liveTimeShift + earliest;
       if (start < now) liveTimeShift += now + 0.05 - start;
       if (sessionStartTime + liveTimeShift + liveNextGroup.time >= boundary) break;
-      renderGroup(audioContext, bus.masterGain, bus.reverbSend, liveNextGroup, sessionStartTime + liveTimeShift);
+      renderGroup(audioContext, bus.masterInput, bus.reverbSend, liveNextGroup, sessionStartTime + liveTimeShift);
       if (liveNextGroup.ending) { liveNextGroup = null; beginNaturalEnd(); return; }
       liveNextGroup = nextLiveGroup();
     }
@@ -1655,7 +1663,9 @@
 
     let renderedBuffer, offlineResonators;
     try {
-      highpassOutput(offlineCtx, offlineMaster, sessionSnapshot.highpass ? 12 : 0, ownHighpass).connect(offlineCtx.destination);
+      const masterInput = sessionSnapshot.highpass ? createHighpass(offlineCtx, 12, ownHighpass) : offlineMaster;
+      if (sessionSnapshot.highpass) masterInput.connect(offlineMaster);
+      offlineMaster.connect(offlineCtx.destination);
       initializeNoteDrift(offlineCtx, sessionSnapshot.seed);
       const sendOutput = highpassOutput(offlineCtx, offlineSend, sessionSnapshot.highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(offlinePreDelay);
@@ -1664,9 +1674,9 @@
       offlinePreDelay.connect(offlineReverb);
       offlineReverb.connect(offlineReverbLP);
       highpassOutput(offlineCtx, offlineReverbLP, sessionSnapshot.highpass ? 40 : 0, ownHighpass).connect(offlineReturn);
-      offlineReturn.connect(offlineMaster);
+      offlineReturn.connect(masterInput);
       automateMix(offlineMaster, offlineSend, 0, sessionSnapshot.density);
-      for (const group of sessionSnapshot.groups) renderGroup(offlineCtx, offlineMaster, offlineSend, group, 0);
+      for (const group of sessionSnapshot.groups) renderGroup(offlineCtx, masterInput, offlineSend, group, 0);
       exportStatus("Rendering WAV");
       renderedBuffer = await offlineCtx.startRendering();
     } finally {
@@ -1852,7 +1862,7 @@
         // Never replay a backlog or shift other voices to catch this one up.
         if (remaining < 0.03 || remaining > 5) return false;
         const origin = audioContext.currentTime + remaining;
-        renderGroup(audioContext, bus.masterGain, bus.reverbSend, planEvent(event, 0), origin);
+        renderGroup(audioContext, bus.masterInput, bus.reverbSend, planEvent(event, 0), origin);
         return true;
       },
       async replay(input) {
