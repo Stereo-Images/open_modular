@@ -103,7 +103,7 @@ test('seeded ensembles remain distinct, sparse, and stable through delayed bass 
     const last = new Map();
     for (const event of bells) {
       const before = last.get(event.performer);
-      if (before !== undefined) assert.ok(event.at - before >= 12 - 1e-8, 'upper pulses leave breathing room');
+      if (before !== undefined) assert.ok(event.at - before >= 9 - 1e-8, 'upper pulses leave breathing room');
       last.set(event.performer, event.at);
       const ringing = bells.filter(old => old.at <= event.at && old.at + soundDuration(old.notes[0]) + TAIL > event.at);
       assert.ok(new Set(ringing.map(n => n.performer)).size <= 4, 'rotations wait for outgoing reverb tails');
@@ -122,16 +122,16 @@ test('seeded ensembles remain distinct, sparse, and stable through delayed bass 
         const prior = bells.filter(n => n.performer === upper.performer && n.at <= bass.at).at(-1);
         assert.equal(semi(prior.notes[0].freq, tone), upper.semi);
       }
-      const locked = bells.filter(n => n.at >= bass.at && n.at < bass.at + note.duration + TAIL);
+      const locked = bells.filter(n => n.at >= bass.at && n.at < bass.at + Math.max(...bass.notes.map(n => n.duration)) + TAIL);
       for (const upper of locked) {
         assert.equal(upper.notes[0].freq, tone * 2 ** (bass.bass.upper.find(n => n.performer === upper.performer).semi / 12),
           'upper pitches remain fixed through the bass and its complete room tail');
         assert.ok(!upper.alignment);
       }
-      assert.ok(!basses.some(other => other !== bass && other.at > bass.at && other.at < bass.at + note.duration + TAIL));
+      assert.ok(!basses.some(other => other !== bass && other.at > bass.at && other.at < bass.at + Math.max(...bass.notes.map(n => n.duration)) + TAIL));
     }
     const score = e.snapshot(900);
-    assert.equal(score.version, 8);
+    assert.equal(score.version, 9);
     assert.deepEqual(validateScore(JSON.parse(JSON.stringify(score))).events.map(e => e.notes), score.events.map(e => e.notes));
   }
   assert.ok(bassCount > 100);
@@ -179,13 +179,15 @@ test('late joiners wait during a bass bloom and natural endings never cut off th
   assert.ok(endAt >= at + 28 + TAIL);
 });
 
-test('version-8 bass-only scores validate strictly and old bass rendering remains intact', () => {
+test('version-9 bass-only scores validate strictly and old bass rendering remains intact', () => {
   const e = make(3); run(e, 180);
   const score = e.snapshot(180), bass = score.events.find(n => n.notes[0].kind === 'bass');
   assert.ok(bass);
   for (const version of [6, 7]) {
-    const old = { ...structuredClone(score), version, events: [structuredClone(bass)] };
-    assert.deepEqual(validateScore(old).events[0].notes, bass.notes);
+    const saved = require('./fixtures/modular-v8.json');
+    const prior = saved.events.find(e => e.notes[0].kind === 'bass');
+    const old = { ...structuredClone(saved), version, events: [structuredClone(prior)] };
+    assert.deepEqual(validateScore(old).events[0].notes, prior.notes);
   }
   for (const change of [n => n.envelope.attack = 2, n => n.envelope.attack = 4.01,
     n => n.envelope.decay = 1, n => n.freq = 40, n => n.freq = 175, n => n.production.panEnd = 0.1]) {

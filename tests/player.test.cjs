@@ -368,6 +368,122 @@ test('switching between legacy and long rooms cannot reuse the wrong cached impu
   audio.stop(); h.advance(0.2);
 });
 
+test('spectral rooms darken their late tail and never reuse the classic 25-second impulse', async () => {
+  const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
+  await audio.start(42, 8);
+  const classic = h.api.state().bus.reverbNode.buffer;
+  await audio.start(42, 9);
+  const spectral = h.api.state().bus.reverbNode.buffer;
+  assert.equal(spectral.duration, 25);
+  assert.notEqual(spectral, classic);
+  const differenceRatio = (buffer, from, to) => {
+    const x = buffer.getChannelData(0), start = Math.floor(from * buffer.sampleRate), end = Math.floor(to * buffer.sampleRate);
+    let difference = 0, energy = 0;
+    for (let i = start; i < end; i++) { difference += (x[i] - x[i - 1]) ** 2; energy += x[i] ** 2; }
+    assert.ok(energy > 0);
+    return difference / energy;
+  };
+  const early = differenceRatio(spectral, 0.1, 1), late = differenceRatio(spectral, 19, 20);
+  assert.ok(late < early * 0.25, 'the high-frequency proxy drops in the late, low-band tail');
+  assert.ok(late < differenceRatio(classic, 19, 20) * 0.1);
+  const nodes = h.contexts[0].nodes;
+  const bands = nodes.filter(n => !n.disconnected && n.kind === 'filter' && n.type === 'bandpass');
+  assert.deepEqual(bands.map(n => n.frequency.value), [220, 640, 1500]);
+  assert.ok(bands.every(n => n.Q.value === 1.2));
+  const blend = bands[0].connections[0];
+  assert.equal(blend.gain.value, 0.1);
+  assert.ok(!blend.connections.includes(h.api.state().bus.masterGain), 'spectral movement only feeds reverb');
+  await audio.start(42, 8);
+  assert.deepEqual(h.api.state().bus.reverbNode.buffer.getChannelData(0), classic.getChannelData(0));
+  await audio.start(42, 9);
+  assert.deepEqual(h.api.state().bus.reverbNode.buffer.getChannelData(0), spectral.getChannelData(0));
+  audio.stop(); h.advance(0.2);
+});
+
+test('organ registration, phasing, envelopes, and E1 bass share live/replay/export controls and release all nodes', async () => {
+  const e = new (require('../modular-core.js').Ensemble)({ seed: 42, tone: 110, now: 0 });
+  for (let i = 0; i < 4; i++) e.join('w' + i, { seed: (42 ^ (81 + i * 136)) >>> 0, length: 'infinite', now: 0 });
+  for (let t = 0; t < 90; t += 0.2) e.plan(t);
+  const event = structuredClone(e.events.find(e => e.notes.length > 1));
+  event.notes[0].freq = 41.2;
+  const score = { format: 'open-modular', version: 9, seed: 42, tone: 110, events: [{ ...event, time: 0 }] };
+  const live = modularAudioHarness(), replay = modularAudioHarness();
+  await live.sandbox.OpenModularAudio.start(42);
+  live.sandbox.OpenModularAudio.schedule({ ...event, at: 2.5 });
+  await replay.sandbox.OpenModularAudio.replay(score);
+  const pending = replay.sandbox.OpenModularAudio.export(score), offline = replay.contexts[1];
+  assert.deepEqual(voiceControls(live.contexts[0], 2.5), voiceControls(offline));
+  assert.deepEqual(voiceControls(replay.contexts[0], replay.api.state().bus.origin), voiceControls(offline));
+  const phaseControls = (ctx, origin = 0) => ctx.nodes.filter(n => n.kind === 'oscillator' &&
+    n.connections.some(g => g.gain.value === 220)).map(n => ({ rate: n.frequency.value,
+      start: Math.round((n.startTime - origin) * 1e8), stop: Math.round((n.stopTime - origin) * 1e8),
+      depths: n.connections.map(g => g.gain.value) }));
+  const phases = phaseControls(offline);
+  assert.equal(phases.length, event.notes.length - 1);
+  assert.ok(phases.every(p => p.rate >= 0.008 && p.rate <= 0.014));
+  assert.deepEqual(phaseControls(live.contexts[0], 2.5), phases);
+  assert.deepEqual(phaseControls(replay.contexts[0], replay.api.state().bus.origin), phases);
+  const allpass = offline.nodes.filter(n => n.kind === 'filter' && n.type === 'allpass');
+  assert.equal(allpass.length, phases.length * 4);
+  assert.ok(offline.nodes.some(n => n.kind === 'oscillator' && n.frequency.value === 41.2), 'bass fundamental is not clamped');
+  const duration = event.notes[1].duration;
+  const pads = offline.nodes.filter(n => n.kind === 'gain' && n.gain.events[0]?.[1] === 0 &&
+    n.gain.events.some(e => e[0] === 'exp'));
+  assert.equal(pads.length, phases.length);
+  for (const pad of pads) {
+    const events = pad.gain.events;
+    assert.ok(events.every((e, i) => Number.isFinite(e[1]) && (e[0] !== 'exp' || e[1] > 0) &&
+      (!i || e[2] > events[i - 1][2])));
+    assert.equal(events.at(-1)[1], 0);
+    assert.equal(events.at(-1)[2], duration);
+    assert.ok(events[1][1] <= 0.025);
+  }
+  const partials = offline.nodes.filter(n => n.kind === 'oscillator' &&
+    n.connections.some(gain => gain.connections?.some(amp => pads.includes(amp))));
+  assert.equal(partials.length, phases.length * 6);
+  assert.ok(partials.every(n => n.stopTime === duration));
+  assert.ok(offline.length / offline.sampleRate >= duration + 25.465);
+  const impulse = offline.nodes.find(n => n.kind === 'convolver').buffer;
+  assert.deepEqual(impulse.getChannelData(0), live.api.state().bus.reverbNode.buffer.getChannelData(0));
+  offline.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+  await pending;
+  assert.ok(allpass.every(n => n.disconnected));
+  replay.advance(duration + 26);
+  assert.equal(replay.api.state().nodes, 0);
+  live.sandbox.OpenModularAudio.stop(); live.advance(0.2);
+  assert.equal(live.api.state().nodes, 0);
+});
+
+test('new bell timbres reduce FM depth and pitch spread while retaining version-8 sound on replay', async () => {
+  const score = { format: 'open-modular', version: 8, seed: 42, tone: 121,
+    events: [{ time: 0, performer: 'a', seed: 81, notes: [{ kind: 'bell', freq: 200, duration: 30,
+      volume: 0.25, tension: 0.12, instability: 0.12, production: { brightness: 0.5, panStart: 0, panEnd: 0 },
+      envelope: { shape: 'original', attack: 0.01, decay: 29.99 } }] }] };
+  const h = modularAudioHarness(), newer = modularAudioHarness();
+  const oldRender = h.sandbox.OpenModularAudio.export(score), old = h.contexts[0];
+  const newRender = newer.sandbox.OpenModularAudio.export({ ...score, version: 9 }), current = newer.contexts[0];
+  const carriers = ctx => ctx.nodes.filter(n => n.kind === 'oscillator' && n.frequency.value > 190 && n.frequency.value < 210);
+  assert.equal(carriers(old).length, carriers(current).length);
+  assert.ok(carriers(current).every((n, i) => Math.abs(n.frequency.value - 200) <= Math.abs(carriers(old)[i].frequency.value - 200) * 0.351));
+  const indices = ctx => ctx.nodes.filter(n => n.kind === 'gain' && n.gain.events[0]?.[1] > 1).map(n => n.gain.events[0][1]);
+  assert.ok(indices(current).every((v, i) => v < indices(old)[i] * 0.5));
+  old.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+  current.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+  await Promise.all([oldRender, newRender]);
+});
+
+test('a frozen version-8 performance retains every voice control and both classic room channels', async () => {
+  const hash = x => require('node:crypto').createHash('sha256').update(x).digest('hex');
+  const expected = require('./fixtures/modular-v8-audio.json');
+  const h = modularAudioHarness();
+  const pending = h.sandbox.OpenModularAudio.export(require('./fixtures/modular-v8.json'));
+  const ctx = h.contexts[0], impulse = ctx.nodes.find(n => n.kind === 'convolver').buffer;
+  assert.equal(hash(JSON.stringify(voiceControls(ctx))), expected.controls);
+  assert.deepEqual([0, 1].map(ch => hash(Buffer.from(impulse.getChannelData(ch).buffer))), expected.impulse);
+  ctx.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+  await pending;
+});
+
 test('modular audio maps each future event to its own clock and drops late events', async () => {
   const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
   await audio.start(42);

@@ -396,6 +396,7 @@
   }
 
   let cachedImpulseBuffer = null;
+  let cachedImpulseProfile = null;
 
   function ensureAudioContext() {
     if (audioContext && audioContext.state !== "closed") return;
@@ -418,27 +419,39 @@
     document.body.appendChild(bridgeAudioEl);
   }
 
-  function createImpulseResponse(ctx, seed = 0, cache = true, duration = 10) {
+  function createImpulseResponse(ctx, seed = 0, cache = true, duration = 10, profile = "classic") {
     if (cache && cachedImpulseBuffer && cachedImpulseBuffer.sampleRate === ctx.sampleRate &&
-        cachedImpulseBuffer.length === Math.floor(ctx.sampleRate * duration)) return cachedImpulseBuffer;
+        cachedImpulseBuffer.length === Math.floor(ctx.sampleRate * duration) && cachedImpulseProfile === profile) return cachedImpulseBuffer;
 
     const decay = 2.8, rate = ctx.sampleRate;
     const length = Math.floor(rate * duration);
     const impulse = ctx.createBuffer(2, length, rate);
     const r = mulberry32((seed ^ 0xC0FFEE) >>> 0);
+    const lowAlpha = 1 - Math.exp(-2 * Math.PI * 300 / rate);
+    const bodyAlpha = 1 - Math.exp(-2 * Math.PI * 1800 / rate);
     for (let ch = 0; ch < 2; ch++) {
       const data = impulse.getChannelData(ch);
+      let low = 0, body = 0;
       for (let i = 0; i < length; i++) {
-        data[i] = (r() * 2 - 1) * Math.pow(1 - i / length, decay);
+        const noise = r() * 2 - 1;
+        if (profile === "spectral") {
+          low += lowAlpha * (noise - low);
+          body += bodyAlpha * (noise - body);
+          // Deterministic complementary bands: long foundation, shorter body,
+          // gently damped highs. No pitch shifting or extra convolution bus.
+          data[i] = 0.75 * low * Math.pow(1 - i / length, decay) +
+            0.55 * (body - low) * Math.pow(Math.max(0, 1 - i / (rate * 18)), decay) +
+            0.10 * (noise - body) * Math.pow(Math.max(0, 1 - i / (rate * 8)), decay);
+        } else data[i] = noise * Math.pow(1 - i / length, decay);
       }
     }
-    if (cache) cachedImpulseBuffer = impulse;
+    if (cache) { cachedImpulseBuffer = impulse; cachedImpulseProfile = profile; }
     return impulse;
   }
 
   // Parallel coloration, upstream of the existing reverb.
   // Slow independent LFOs move the filter centers throughout each note.
-  function createMovingResonators(ctx, input, output, endTime, directOutput, startTime = ctx.currentTime) {
+  function createMovingResonators(ctx, input, output, endTime, directOutput, startTime = ctx.currentTime, profile = "classic") {
     const nodes = [], lfos = [];
     const own = node => { nodes.push(node); return node; };
     const dispose = () => {
@@ -447,19 +460,21 @@
     };
     try {
       const blend = own(ctx.createGain());
-      blend.gain.value = 0.18; // Per band; bandpass peaks remain unity at their centers.
+      blend.gain.value = profile === "spectral" ? 0.10 : 0.18;
       blend.connect(output);
       // Expose the same moving overtones directly, without adding a second bank
       // or changing the original pre-reverb route. Both follow the existing send.
       if (directOutput) blend.connect(directOutput);
       const start = startTime;
-      for (const [frequency, speed, depth] of [
+      for (const [frequency, speed, depth] of profile === "spectral" ? [
+        [220, 0.017, 300], [640, 0.011, 240], [1500, 0.009, 180]
+      ] : [
         [420, 0.037, 480], [1050, 0.023, 600], [2400, 0.017, 420]
       ]) {
         const filter = own(ctx.createBiquadFilter());
         filter.type = "bandpass";
         filter.frequency.value = frequency;
-        filter.Q.value = 3;
+        filter.Q.value = profile === "spectral" ? 1.2 : 3;
         const lfo = own(ctx.createOscillator());
         lfos.push(lfo);
         lfo.type = "sine";
@@ -545,7 +560,7 @@
     bus = null;
   }
 
-  function buildMixBus(seed = sessionSeed, roomSeconds = 10) {
+  function buildMixBus(seed = sessionSeed, roomSeconds = 10, roomProfile = "classic") {
     ensureAudioContext();
     teardownBusHard();
 
@@ -565,7 +580,7 @@
       reverbPreDelay.delayTime.value = 0.015;
 
       const reverbNode = own(audioContext.createConvolver());
-      reverbNode.buffer = createImpulseResponse(audioContext, 0, true, roomSeconds);
+      reverbNode.buffer = createImpulseResponse(audioContext, 0, true, roomSeconds, roomProfile);
 
       const reverbLP = own(audioContext.createBiquadFilter());
       reverbLP.type = "lowpass";
@@ -582,7 +597,8 @@
       const origin = audioContext.currentTime + 0.05;
       initializeNoteDrift(audioContext, seed);
       reverbSend.connect(reverbPreDelay);
-      resonators = createMovingResonators(audioContext, reverbSend, reverbPreDelay, undefined, masterGain, origin);
+      resonators = createMovingResonators(audioContext, reverbSend, reverbPreDelay, undefined,
+        roomProfile === "spectral" ? undefined : masterGain, origin, roomProfile);
       reverbPreDelay.connect(reverbNode);
       reverbNode.connect(reverbLP);
       reverbLP.connect(reverbReturn);
@@ -1263,12 +1279,70 @@
 
   // =========================
   // SCHEDULER
+  // A quiet harmonic organ registration. Every stop shares one smooth
+  // attack/hold/fade, with a subtle seeded detune movement and the shared room.
+  function scheduleModularOrgan(ctx, destination, wetSend, note, time) {
+    const nodes = [], own = node => { nodes.push(trackNode(ctx, node)); return node; };
+    try {
+      const amp = own(ctx.createGain()), filter = own(ctx.createBiquadFilter());
+      const lfo = own(ctx.createOscillator()), depth = own(ctx.createGain());
+      const end = time + note.duration, envelope = note.envelope;
+      const peak = Math.max(1e-8, note.volume);
+      amp.gain.setValueAtTime(0, time);
+      amp.gain.linearRampToValueAtTime(peak, time + envelope.attack);
+      amp.gain.setValueAtTime(peak, time + envelope.attack + envelope.hold);
+      amp.gain.exponentialRampToValueAtTime(Math.min(0.00001, peak), end - 0.01);
+      amp.gain.linearRampToValueAtTime(0, end);
+      filter.type = "lowpass"; filter.Q.value = 0.45;
+      filter.frequency.setValueAtTime(note.organFilter.start, time);
+      filter.frequency.linearRampToValueAtTime(note.organFilter.peak, time + envelope.attack + envelope.hold * 0.5);
+      filter.frequency.linearRampToValueAtTime(note.organFilter.end, end);
+      amp.connect(filter);
+      const output = createNoteDrift(ctx, destination, wetSend, time, note.duration, note.pan, note.panStart);
+      const dry = own(ctx.createGain()), phased = own(ctx.createGain()), phaseDepth = own(ctx.createGain());
+      dry.gain.value = 0.85; phased.gain.value = 0.15; phaseDepth.gain.value = 220;
+      filter.connect(dry); dry.connect(output);
+      let stage = filter;
+      for (const frequency of [140, 320, 720, 1600]) {
+        const allpass = own(ctx.createBiquadFilter());
+        allpass.type = "allpass"; allpass.frequency.value = frequency; allpass.Q.value = 0.55;
+        stage.connect(allpass); phaseDepth.connect(allpass.detune); stage = allpass;
+      }
+      stage.connect(phased); phased.connect(output);
+      lfo.type = "sine"; lfo.frequency.value = note.phaseRate; depth.gain.value = 1.2;
+      lfo.connect(depth);
+      lfo.connect(phaseDepth);
+      const harmonics = note.organHarmonics, sum = harmonics.reduce((a, b) => a + b, 0);
+      harmonics.forEach((level, index) => {
+        const oscillator = own(ctx.createOscillator()), gain = own(ctx.createGain());
+        oscillator.type = "sine"; oscillator.frequency.value = note.freq * (index + 1);
+        oscillator.detune.value = (index % 2 ? 1 : -1) * 1.5;
+        depth.connect(oscillator.detune);
+        gain.gain.value = level / sum;
+        oscillator.connect(gain); gain.connect(amp);
+        oscillator.start(time); oscillator.stop(end);
+      });
+      lfo.start(time); lfo.stop(end);
+      registerVoice(ctx, nodes, end);
+      if (ctx !== audioContext) spatialStates.get(ctx).nodes.push(...nodes);
+    } catch (error) {
+      for (const node of nodes) {
+        try { node.stop?.(time); } catch {}
+        try { node.disconnect(); } catch {}
+        activeNodes.delete(node);
+      }
+      throw error;
+    }
+  }
+
   // =========================
   function renderGroup(ctx, master, wetSend, group, origin) {
     for (const note of group.notes) {
       const time = origin + note.time;
       if (note.kind === "bell") {
         scheduleNote(ctx, master, wetSend, note.freq, time, note.duration, note.volume, 0, 0, note);
+      } else if (note.kind === "organ") {
+        scheduleModularOrgan(ctx, master, wetSend, note, time);
       } else {
         scheduleBassVoice(ctx, master, wetSend, note.freq, time, note.duration, note.volume, rand, note);
       }
@@ -1480,7 +1554,8 @@
     offlinePreDelay.delayTime.value = 0.015;
     const offlineReverb = offlineCtx.createConvolver();
     // The same deterministic room at the session's native sample rate.
-    offlineReverb.buffer = createImpulseResponse(offlineCtx, 0, false, sessionSnapshot.roomSeconds ?? 10);
+    const roomProfile = sessionSnapshot.roomProfile ?? "classic";
+    offlineReverb.buffer = createImpulseResponse(offlineCtx, 0, false, sessionSnapshot.roomSeconds ?? 10, roomProfile);
     const offlineReverbLP = offlineCtx.createBiquadFilter();
     offlineReverbLP.type = "lowpass";
     offlineReverbLP.frequency.value = 4200;
@@ -1494,7 +1569,8 @@
     try {
       initializeNoteDrift(offlineCtx, sessionSnapshot.seed);
       offlineSend.connect(offlinePreDelay);
-      offlineResonators = createMovingResonators(offlineCtx, offlineSend, offlinePreDelay, exportDuration, offlineMaster, 0);
+      offlineResonators = createMovingResonators(offlineCtx, offlineSend, offlinePreDelay, exportDuration,
+        roomProfile === "spectral" ? undefined : offlineMaster, 0, roomProfile);
       offlinePreDelay.connect(offlineReverb);
       offlineReverb.connect(offlineReverbLP);
       offlineReverbLP.connect(offlineReturn);
@@ -1595,14 +1671,22 @@
   // The solo page never installs this adapter or changes its musical generator.
   function initializeModularAudio() {
     if (document.body?.dataset?.modular !== "true") return;
-    function planEvent(event, time) {
+    let currentVersion = window.OpenModular.VERSION;
+    function planEvent(event, time, version = currentVersion) {
       const random = mulberry32(event.seed);
       const spatial = mulberry32((event.seed ^ 0x57E2E0) >>> 0);
+      const timbre = mulberry32((event.seed ^ 0x54494D42) >>> 0);
+      const harmonicBell = timbre() < 0.8;
+      const color = mulberry32((event.seed ^ 0x4F524743) >>> 0);
+      const organHarmonics = [1, 0.45 + color() * 0.08, 0.24 + color() * 0.08,
+        0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
+      const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
         const planned = note.kind === "bell"
           ? planBell(note.freq, time, note.duration, note.volume, note.instability, note.tension, random, spatial)
-          : { kind: "bass", freq: note.freq, time, duration: note.duration, volume: note.volume,
+          : { kind: note.kind, freq: note.freq, time, duration: note.duration, volume: note.volume,
               detune: (random() - 0.5) * 8, pan: choosePan(spatial) };
+        if (note.kind === "organ") Object.assign(planned, { phaseRate: 0.008 + random() * 0.006, organHarmonics, organFilter });
         if (note.envelope) planned.envelope = { ...note.envelope };
         // Version-1 scores have no production plan and retain their original sound.
         if (note.production) {
@@ -1610,10 +1694,14 @@
           planned.panStart = panStart;
           planned.pan = panEnd;
           if (note.kind === "bell") {
-            planned.filterCutoff = Math.min(note.freq * (2.2 + 3.3 * brightness), 6000);
+            planned.filterCutoff = Math.min(note.freq * (version >= 9 ? 1.8 + 2.4 * brightness : 2.2 + 3.3 * brightness), 6000);
             for (const voice of planned.voices) {
               const variation = (voice.modIndex - 1 - note.tension * 2) / 3;
-              voice.modIndex = 0.7 + 3.3 * brightness + 0.35 * variation;
+              voice.modIndex = version >= 9 ? 0.25 + 1.2 * brightness + 0.15 * variation : 0.7 + 3.3 * brightness + 0.35 * variation;
+              if (version >= 9) {
+                if (harmonicBell) voice.modRatio = Math.round(voice.modRatio);
+                voice.frequency = note.freq + (voice.frequency - note.freq) * 0.35;
+              }
             }
           }
         }
@@ -1622,11 +1710,12 @@
     }
     function scorePerformance(input) {
       const score = window.OpenModular.validateScore(input);
-      const groups = score.events.map(event => planEvent(event, event.time));
+      const groups = score.events.map(event => planEvent(event, event.time, score.version));
       groups.at(-1).ending = true;
       const lastEnd = Math.max(...groups.flatMap(g => g.notes.map(n => n.time + n.duration)));
       const roomSeconds = window.OpenModular.roomSeconds(score.version);
-      return { modular: true, version: score.version, roomSeconds, seed: score.seed, tone: score.tone, density: 0.12,
+      return { modular: true, version: score.version, roomSeconds, roomProfile: window.OpenModular.roomProfile(score.version),
+        seed: score.seed, tone: score.tone, density: 0.12,
         groups, continuation: null, sampleRate: 44100,
         exportDuration: lastEnd + roomSeconds + 0.465,
         filename: `open-modular-${seedHex(score.seed)}-${Date.now()}.wav` };
@@ -1640,7 +1729,8 @@
       if (ctx.state !== "running") throw Error("Audio could not start. Press Play to try again.");
       stopAllManual(true);
       sessionSnapshot = null;
-      buildMixBus(seed, window.OpenModular.roomSeconds(version));
+      buildMixBus(seed, window.OpenModular.roomSeconds(version), window.OpenModular.roomProfile(version));
+      currentVersion = version;
       automateMix(bus.masterGain, bus.reverbSend, bus.origin, 0.12);
       isPlaying = true;
       if (bridgeAudioEl) bridgeAudioEl.play().catch(() => {});
