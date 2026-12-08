@@ -51,7 +51,7 @@ function harness(source = fs.readFileSync(path.join(__dirname, '../player.js'), 
     }
     createBuffer(channels, length, rate) {
       const data = Array.from({ length: channels }, () => new Float32Array(length));
-      return { duration: length / rate, sampleRate: rate,
+      return { length, duration: length / rate, sampleRate: rate,
         getChannelData: ch => data[ch] };
     }
     resume() { this.state = 'running'; return Promise.resolve(); }
@@ -209,7 +209,7 @@ test('all envelope shapes share live/replay/export automation, preserve FM and b
   ]) {
     const score = envelopeScore(envelope);
     const live = modularAudioHarness();
-    await live.sandbox.OpenModularAudio.start(42);
+    await live.sandbox.OpenModularAudio.start(42, score.version);
     assert.ok(live.sandbox.OpenModularAudio.schedule({ ...score.events[0], at: 2.5 }));
     const replay = modularAudioHarness();
     await replay.sandbox.OpenModularAudio.replay(JSON.parse(JSON.stringify(score)));
@@ -287,7 +287,7 @@ test('five-second linear swells and bass-only blooms share live/replay/export co
         duration, volume: 0.2, tension: 0, instability: 0,
         production: { panStart: 0, panEnd: 0, brightness: 0.2 }, envelope }] }] };
     const live = modularAudioHarness();
-    await live.sandbox.OpenModularAudio.start(42);
+    await live.sandbox.OpenModularAudio.start(42, score.version);
     assert.ok(live.sandbox.OpenModularAudio.schedule({ ...score.events[0], at: 2.5 }));
     const replay = modularAudioHarness();
     await replay.sandbox.OpenModularAudio.replay(score);
@@ -315,6 +315,57 @@ test('five-second linear swells and bass-only blooms share live/replay/export co
     live.sandbox.OpenModularAudio.stop(); live.advance(0.2);
     assert.equal(live.api.state().nodes, 0);
   }
+});
+
+test('long-tail scores share live, replay, and export rooms while older scores keep their room', async () => {
+  for (const version of [7, 8]) {
+    const duration = version === 8 ? 60 : 9, room = version === 8 ? 25 : 10;
+    const score = { format: 'open-modular', version, seed: 42, tone: 121,
+      events: [{ time: 0, performer: 'a', seed: 81, notes: [{
+        kind: 'bell', freq: 200, duration, volume: 0.25, tension: 0, instability: 0,
+        production: { brightness: 0.5, panStart: 0, panEnd: 0 },
+        envelope: { shape: 'swell-long', attack: 5, decay: duration - 5, curve: 'continuous' }
+      }] }] };
+    const live = modularAudioHarness(), replay = modularAudioHarness();
+    await live.sandbox.OpenModularAudio.start(42, version);
+    assert.ok(live.sandbox.OpenModularAudio.schedule({ ...score.events[0], at: 2.5 }));
+    await replay.sandbox.OpenModularAudio.replay(score);
+    const pending = replay.sandbox.OpenModularAudio.export(score), offline = replay.contexts[1];
+    assert.deepEqual(voiceControls(live.contexts[0], 2.5), voiceControls(offline));
+    assert.deepEqual(voiceControls(replay.contexts[0], replay.api.state().bus.origin), voiceControls(offline));
+    const impulse = offline.nodes.find(n => n.kind === 'convolver').buffer;
+    assert.equal(impulse.duration, room);
+    assert.equal(live.api.state().bus.reverbNode.buffer.duration, room);
+    for (let ch = 0; ch < 2; ch++) {
+      assert.deepEqual(impulse.getChannelData(ch), live.api.state().bus.reverbNode.buffer.getChannelData(ch));
+      assert.deepEqual(impulse.getChannelData(ch), replay.api.state().bus.reverbNode.buffer.getChannelData(ch));
+    }
+    assert.ok(offline.length / offline.sampleRate >= duration + room + 0.465);
+    offline.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+    await pending;
+    replay.advance(duration + room - 1);
+    assert.ok(replay.api.state().bus, 'room survives after the dry bell finishes');
+    replay.advance(2);
+    assert.equal(replay.api.state().bus, null, 'cleanup follows the complete long room');
+    live.sandbox.OpenModularAudio.stop(); live.advance(0.2);
+  }
+});
+
+test('switching between legacy and long rooms cannot reuse the wrong cached impulse', async () => {
+  const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
+  await audio.start(42);
+  const long = h.api.state().bus.reverbNode.buffer;
+  assert.equal(long.duration, 25);
+  await audio.start(42);
+  assert.equal(h.api.state().bus.reverbNode.buffer, long);
+  await audio.start(42, 7);
+  const old = h.api.state().bus.reverbNode.buffer;
+  assert.equal(old.duration, 10);
+  assert.notEqual(old, long);
+  await audio.start(42);
+  assert.equal(h.api.state().bus.reverbNode.buffer.duration, 25);
+  assert.deepEqual(h.api.state().bus.reverbNode.buffer.getChannelData(0), long.getChannelData(0));
+  audio.stop(); h.advance(0.2);
 });
 
 test('modular audio maps each future event to its own clock and drops late events', async () => {
@@ -346,7 +397,7 @@ test('modular score replay and WAV share all planned voice parameters and finish
   const origin = h.api.state().bus.origin;
   const exporting = audio.export(score);
   const offline = h.contexts[1];
-  h.advance(90);
+  h.advance(150);
   assert.deepEqual(voiceControls(h.contexts[0], origin), voiceControls(offline));
   assert.equal(audio.state().playing, false);
   offline.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));

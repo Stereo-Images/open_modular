@@ -1,6 +1,63 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 
+test('long-tail scores render extended room sound, sustained bells, overlap headroom, and reproducible WAVs', async ({ page }) => {
+  test.setTimeout(120000);
+  const bell = (time, shape, attack, duration, freq = 200, performer = 'a') => ({
+    time, performer, seed: 81, notes: [{ kind: 'bell', freq, duration, volume: 0.25,
+      tension: 0.12, instability: 0.12, production: { brightness: 0.5, panStart: 0, panEnd: 0 },
+      envelope: { shape, attack, decay: shape === 'swell-short' ? 0.2 : duration - attack,
+        ...(shape === 'original' ? {} : { curve: 'continuous' }) } }]
+  });
+  const score = { format: 'open-modular', version: 8, seed: 42, tone: 121, events: [
+    bell(2, 'swell-short', 5, 9), bell(35, 'swell-long', 5, 60),
+    { time: 74, performer: 'a', seed: 67, notes: [{ kind: 'bass', freq: 66, duration: 28,
+      volume: 0.22, tension: 0, instability: 0, production: { brightness: 0.2, panStart: 0, panEnd: 0 },
+      envelope: { shape: 'bass-swell', attack: 4, decay: 24 } }] }
+  ] };
+  // Repeated four-note major ninth voicings overlap their own long decays and bass.
+  for (const time of [80, 96]) for (let i = 0; i < 4; i++)
+    score.events.push(bell(time, 'original', 0.01, 45, 132 * 2 ** ([4, 7, 11, 14][i] / 12), 'w' + i));
+  const errors = [];
+  page.on('pageerror', error => errors.push(error.message));
+  const render = async () => {
+    await page.goto('/modular.html?room=long-room-render');
+    await expect(page.locator('#modularPlay')).toBeEnabled();
+    await page.getByText('Keep a performance', { exact: true }).click();
+    await page.locator('#loadScore').setInputFiles({ name: 'long-room.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(score)) });
+    const download = page.waitForEvent('download');
+    await page.locator('#exportScore').click();
+    return fs.readFile(await (await download).path());
+  };
+  const wav = await render(), again = await render(), rate = wav.readUInt32LE(24);
+  expect(again.length).toBe(wav.length);
+  let peak = 0, maxDifference = 0, error = 0, energy = 0;
+  for (let i = 44; i < wav.length; i += 2) {
+    const a = wav.readInt16LE(i), b = again.readInt16LE(i);
+    peak = Math.max(peak, Math.abs(a)); maxDifference = Math.max(maxDifference, Math.abs(a - b));
+    error += (a - b) ** 2; energy += a ** 2;
+  }
+  const samples = (wav.length - 44) / 2, duration = samples / (2 * rate);
+  const rms = (start, end) => {
+    let energy = 0, count = 0;
+    for (let i = Math.floor(start * rate); i < Math.floor(end * rate); i++) for (let ch = 0; ch < 2; ch++) {
+      const v = wav.readInt16LE(44 + i * 4 + ch * 2); energy += v * v; count++;
+    }
+    return Math.sqrt(energy / count);
+  };
+  const measurements = { roomAfterOldTail: rms(20, 22), sustainedBell: rms(60, 62),
+    finalTail: rms(duration - 0.25, duration - 0.001), peak, maxDifference, duration };
+  console.log('Long-room PCM', measurements);
+  expect(measurements.roomAfterOldTail).toBeGreaterThan(1);
+  expect(measurements.sustainedBell).toBeGreaterThan(10);
+  expect(duration).toBeGreaterThanOrEqual(141 + 25.465);
+  expect(measurements.finalTail).toBeLessThan(2);
+  expect(peak).toBeLessThan(32767);
+  expect(maxDifference).toBeLessThanOrEqual(2);
+  expect(Math.sqrt(error / samples)).toBeLessThanOrEqual(Math.max(1, Math.sqrt(energy / samples) * 0.0001));
+  expect(errors).toEqual([]);
+});
+
 test('a fifth player rests while four upper players hold distinct pitches', async ({ context }) => {
   const pages = [];
   for (let i = 0; i < 5; i++) {

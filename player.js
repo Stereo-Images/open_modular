@@ -418,10 +418,9 @@
     document.body.appendChild(bridgeAudioEl);
   }
 
-  function createImpulseResponse(ctx, seed = 0, cache = true) {
-    if (cache && cachedImpulseBuffer && cachedImpulseBuffer.sampleRate === ctx.sampleRate) return cachedImpulseBuffer;
-
-    const duration = 10.0; // same tail length on mobile and desktop, per artist preference
+  function createImpulseResponse(ctx, seed = 0, cache = true, duration = 10) {
+    if (cache && cachedImpulseBuffer && cachedImpulseBuffer.sampleRate === ctx.sampleRate &&
+        cachedImpulseBuffer.length === Math.floor(ctx.sampleRate * duration)) return cachedImpulseBuffer;
 
     const decay = 2.8, rate = ctx.sampleRate;
     const length = Math.floor(rate * duration);
@@ -546,7 +545,7 @@
     bus = null;
   }
 
-  function buildMixBus(seed = sessionSeed) {
+  function buildMixBus(seed = sessionSeed, roomSeconds = 10) {
     ensureAudioContext();
     teardownBusHard();
 
@@ -566,7 +565,7 @@
       reverbPreDelay.delayTime.value = 0.015;
 
       const reverbNode = own(audioContext.createConvolver());
-      reverbNode.buffer = createImpulseResponse(audioContext);
+      reverbNode.buffer = createImpulseResponse(audioContext, 0, true, roomSeconds);
 
       const reverbLP = own(audioContext.createBiquadFilter());
       reverbLP.type = "lowpass";
@@ -1481,7 +1480,7 @@
     offlinePreDelay.delayTime.value = 0.015;
     const offlineReverb = offlineCtx.createConvolver();
     // The same deterministic room at the session's native sample rate.
-    offlineReverb.buffer = createImpulseResponse(offlineCtx, 0, false);
+    offlineReverb.buffer = createImpulseResponse(offlineCtx, 0, false, sessionSnapshot.roomSeconds ?? 10);
     const offlineReverbLP = offlineCtx.createBiquadFilter();
     offlineReverbLP.type = "lowpass";
     offlineReverbLP.frequency.value = 4200;
@@ -1626,12 +1625,13 @@
       const groups = score.events.map(event => planEvent(event, event.time));
       groups.at(-1).ending = true;
       const lastEnd = Math.max(...groups.flatMap(g => g.notes.map(n => n.time + n.duration)));
-      return { modular: true, seed: score.seed, tone: score.tone, density: 0.12,
+      const roomSeconds = window.OpenModular.roomSeconds(score.version);
+      return { modular: true, version: score.version, roomSeconds, seed: score.seed, tone: score.tone, density: 0.12,
         groups, continuation: null, sampleRate: 44100,
-        exportDuration: lastEnd + 10.465,
+        exportDuration: lastEnd + roomSeconds + 0.465,
         filename: `open-modular-${seedHex(score.seed)}-${Date.now()}.wav` };
     }
-    async function start(seed) {
+    async function start(seed, version = window.OpenModular.VERSION) {
       if (disposed) throw Error("Reload this window to play.");
       ensureAudioContext();
       const request = ++startRequest, ctx = audioContext;
@@ -1640,7 +1640,7 @@
       if (ctx.state !== "running") throw Error("Audio could not start. Press Play to try again.");
       stopAllManual(true);
       sessionSnapshot = null;
-      buildMixBus(seed);
+      buildMixBus(seed, window.OpenModular.roomSeconds(version));
       automateMix(bus.masterGain, bus.reverbSend, bus.origin, 0.12);
       isPlaying = true;
       if (bridgeAudioEl) bridgeAudioEl.play().catch(() => {});
@@ -1661,7 +1661,7 @@
       },
       async replay(input) {
         const performance = scorePerformance(input);
-        if (!await start(performance.seed)) return false;
+        if (!await start(performance.seed, performance.version)) return false;
         sessionSnapshot = performance;
         liveCursor = 0;
         liveTimeShift = 0;

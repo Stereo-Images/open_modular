@@ -131,7 +131,7 @@ test('seeded ensembles remain distinct, sparse, and stable through delayed bass 
       assert.ok(!basses.some(other => other !== bass && other.at > bass.at && other.at < bass.at + note.duration + TAIL));
     }
     const score = e.snapshot(900);
-    assert.equal(score.version, 7);
+    assert.equal(score.version, 8);
     assert.deepEqual(validateScore(JSON.parse(JSON.stringify(score))).events.map(e => e.notes), score.events.map(e => e.notes));
   }
   assert.ok(bassCount > 100);
@@ -179,12 +179,14 @@ test('late joiners wait during a bass bloom and natural endings never cut off th
   assert.ok(endAt >= at + 28 + TAIL);
 });
 
-test('version-7 bass-only scores validate strictly and version-6 rendering remains intact', () => {
+test('version-8 bass-only scores validate strictly and old bass rendering remains intact', () => {
   const e = make(3); run(e, 180);
   const score = e.snapshot(180), bass = score.events.find(n => n.notes[0].kind === 'bass');
   assert.ok(bass);
-  const v6 = { ...structuredClone(score), version: 6 };
-  assert.deepEqual(validateScore(v6).events.map(e => e.notes), score.events.map(e => e.notes));
+  for (const version of [6, 7]) {
+    const old = { ...structuredClone(score), version, events: [structuredClone(bass)] };
+    assert.deepEqual(validateScore(old).events[0].notes, bass.notes);
+  }
   for (const change of [n => n.envelope.attack = 2, n => n.envelope.attack = 4.01,
     n => n.envelope.decay = 1, n => n.freq = 40, n => n.freq = 175, n => n.production.panEnd = 0.1]) {
     const bad = structuredClone(score); change(bad.events.find(n => n.notes[0].kind === 'bass').notes[0]);

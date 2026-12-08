@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 7;
+  const VERSION = 8;
   const MAX_MEMBERS = 8;
   const MAX_UPPER_VOICES = 4;
   const MAX_BELL_ATTACKS = 15;
@@ -16,7 +16,8 @@
   const ALIGNMENT_WINDOW = 0.12;
   const ALIGNMENT_RELEASE = 0.24;
   const ALIGNMENT_COOLDOWN = 20;
-  const TAIL = 10.465;
+  const roomSeconds = version => version >= 8 ? 25 : 10;
+  const TAIL = roomSeconds(VERSION) + 0.465;
   const SCALE = [0, 2, 4, 5, 7, 9, 11];
   const CHORDS = [
     { name: "I", tones: [0, 4, 7] }, { name: "IV", tones: [5, 9, 0] },
@@ -67,7 +68,8 @@
   // FM, timing, and production; replay never depends on other rendered events.
   function bellEnvelope(seed, duration) {
     const rng = random((seed ^ 0x454E5650) >>> 0);
-    const shape = ["original", "swell-short", "swell-long"][Math.floor(rng() * 3)];
+    const shapeDraw = rng();
+    const shape = shapeDraw < 0.4 ? "original" : shapeDraw < 0.6 ? "swell-short" : "swell-long";
     const attackDraw = rng(), decayDraw = rng();
     const attack = shape === "original" ? 0.01 : 1 + attackDraw * 4;
     const decay = shape === "swell-short" ? 0.05 + decayDraw * 0.95 : duration - attack;
@@ -119,7 +121,9 @@
     const env = note.envelope;
     const boundary = env?.shape === "swell-short" ? env.attack + env.decay :
       env?.curve === "continuous" ? env.attack + env.decay * 0.5 : note.duration * 0.5;
-    return at < note.at + boundary;
+    // The longer room can carry a previous pitch well beyond its dry peak.
+    // Legacy notes without room metadata retain their old prominence rule.
+    return at < note.at + boundary + (note.roomSeconds || 0) * 0.5;
   }
   function chordDissonanceAllowed(a, b, chord) {
     if (chord.length < 4 || !chord.includes(pc(a)) || !chord.includes(pc(b))) return false;
@@ -285,6 +289,8 @@
           : count === 3 ? 2 : this.textureRng() < 0.5 ? 2 : 3;
         let settled = at;
         while (this.activeUpper().length > this.upperTarget()) settled = Math.max(settled, retire());
+        settled = Math.max(settled, ...this.sounding.filter(n => n.kind === "bell" &&
+          !this.members.get(n.performer)?.active).map(n => n.until));
         // A thin passage gets its full duration after the outgoing room tails.
         this.nextTexture = settled + (this.textureLimit < MAX_UPPER_VOICES
           ? 40 + this.textureRng() * 30 : 90 + this.textureRng() * 45);
@@ -555,7 +561,7 @@
       }
       if (semi === null) return null;
       const wantsEnd = at >= member.deadline;
-      const duration = wantsEnd ? 25 : Math.min(18 + member.rng() * 10, Math.max(9, member.period * 2.5));
+      const duration = wantsEnd ? 45 : 30 + member.rng() * 30;
       const notes = [{ kind: "bell", freq: this.tone * Math.pow(2, semi / 12), duration,
         ...this.production(member, at, role, roles.size),
         tension: chord.includes(pc(semi)) ? (pc(semi) === chord[3] ? 0.24 : 0.12) : 0.25, instability: 0.12 }];
@@ -565,16 +571,19 @@
         motion: previous === null ? "enter" : semi === previous ? "hold" : "alignment" };
       notes[0].envelope = bellEnvelope(event.seed, duration);
       const env = notes[0].envelope;
+      // Quick fades keep their compact synthesis window; long sounds carry
+      // across several pulses instead of imposing a longer wait for a strike.
+      if (env.shape === "swell-short") notes[0].duration = 9;
       const soundDuration = env.shape === "swell-short" ? env.attack + env.decay : duration;
       // Clocks keep their phase; a voice simply rests through some pulses.
-      member.nextStrikeAt = at + Math.max(12, soundDuration * 0.7) * Math.max(1, roles.size / 3) + member.spaceRng() * 5;
+      member.nextStrikeAt = at + 12 * Math.max(1, roles.size / 3) + member.spaceRng() * 5;
       if (alignment?.pitches.has(member.id)) event.alignment = {
         id: alignment.id, at: alignment.at, performers: alignment.performers
       };
       for (const note of notes) this.sounding.push({
         semi: Math.round(12 * Math.log2(note.freq / this.tone)), kind: note.kind,
         performer: member.id, at, duration: note.duration, until: at + soundDuration + TAIL,
-        brightness: note.production.brightness, envelope: note.envelope
+        brightness: note.production.brightness, envelope: note.envelope, roomSeconds: roomSeconds(VERSION)
       });
       member.lastSemi = semi;
       if (previous === null || alignment?.pitches.has(member.id)) {
@@ -664,7 +673,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, VERSION].includes(input.version) ||
         !seed(input.seed) || !Number.isInteger(input.tone) || !number(input.tone, 110, 200) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -684,7 +693,7 @@
         if (!n || !kindValid ||
             !number(n.freq, n.kind === "bell" ? 110 : input.version >= 6 ? BASS_FLOOR : 87.31,
               input.version >= 6 && n.kind === "bass" ? 174.62 : 415.30) ||
-            !number(n.duration, 5, 40) || !number(n.volume, 0, 0.5) ||
+            !number(n.duration, 5, input.version >= 8 && n.kind === "bell" ? 60 : 40) || !number(n.volume, 0, 0.5) ||
             !number(n.tension, 0, 1) || !number(n.instability, 0, 1)) fail();
         const clean = { kind: n.kind, freq: n.freq, duration: n.duration, volume: n.volume,
           tension: n.tension, instability: n.instability };
@@ -720,7 +729,7 @@
     });
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
-  const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BASS_FLOOR, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, clock, random, bellEnvelope,
+  const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BASS_FLOOR, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, clock, random, bellEnvelope,
     melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
