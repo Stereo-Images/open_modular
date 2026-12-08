@@ -26,7 +26,7 @@ test('bell pitch classes stay owned through old decays, endings, rotations, and 
     let ringing = [];
     for (const event of bells) {
       const note = event.notes[0];
-      changes += event.motion === 'alignment';
+      changes += event.motion === 'slide';
       ringing = ringing.filter(old => old.until > event.at);
       for (const old of ringing.filter(old => old.performer !== event.performer)) {
         overlaps++;
@@ -55,7 +55,7 @@ test('nearby players use contrasting gestures, with distinct rises when both are
       assert.ok(Math.abs(x.attack - y.attack) >= 1 - 1e-9);
       longPairs++;
     }
-    const score = { format: 'open-modular', version: 14, seed, tone: 121,
+    const score = { format: 'open-modular', version: 15, seed, tone: 121,
       events: events.map(({ at, ...e }) => ({ ...e, time: at })) };
     assert.deepEqual(validateScore(score).events.map(e => e.notes), score.events.map(e => e.notes));
     if (seed < 3) assert.deepEqual(performance(seed), events, 'seed and membership replay reproduce every choice');

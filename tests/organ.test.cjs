@@ -26,8 +26,8 @@ test('E1-range bass is reachable at every tuning and lower octaves receive a gen
     const high = options.find(o => o.value.semi === low.value.semi + 12 && o.value.family === low.value.family);
     assert.ok(low.weight > high.weight && low.weight < high.weight * 2, 'octave weighting is a preference, not an exclusive register');
   }
-  const e = run(make(110, 0));
-  const low = Math.min(...e.events.filter(e => e.notes[0].kind === 'bass').map(e => e.notes[0].freq));
+  const low = Math.min(...Array.from({ length: 8 }, (_, seed) => run(make(110, seed)).events)
+    .flat().filter(e => e.notes[0].kind === 'bass').map(e => e.notes[0].freq));
   assert.ok(Math.abs(low - 41.20344) < 0.001, 'an ordinary performance reaches E1');
 });
 
@@ -80,7 +80,7 @@ test('new scores restore sounding pitches and whole-Hz roots without reinterpret
   for (const tone of [110, 111, 121, 199, 200]) assert.equal(make(tone).tone, tone);
   for (const tone of [109, 201, 121.5, NaN, Infinity, '121']) assert.throws(() => make(tone), /root/);
   const score = run(make(), 90).snapshot(90);
-  assert.equal(score.version, 14);
+  assert.equal(score.version, 15);
   assert.equal(score.tone, 121);
   const ranges = { bell: [110, 415.30], bass: [41.2, 174.62], organ: [41.2, 523.25] };
   for (const [kind, [min, max]] of Object.entries(ranges)) {
@@ -127,7 +127,9 @@ test('organ ownership protects its full fade and room, and cancellation removes 
   }
   assert.ok(event && event.at > now);
   const pad = event.notes[1], until = event.at + pad.duration + TAIL;
-  assert.equal(e.bassLockUntil, until);
+  assert.ok(e.bassLockUntil >= event.at + event.notes[0].envelope.attack + 10);
+  assert.ok(e.bassLockUntil <= event.at + event.notes[0].envelope.attack + 15);
+  assert.ok(e.sounding.filter(n => n.kind === 'organ').every(n => n.until === until));
   assert.ok(prominent({ kind: 'organ', at: event.at, duration: pad.duration, until }, until - 0.01));
   assert.ok(!prominent({ kind: 'organ', at: event.at, duration: pad.duration, until }, until));
   const owner = e.members.get(event.performer);

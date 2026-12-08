@@ -1,9 +1,9 @@
-/* Open Modular — independent musical clocks, shared harmonic context.
+/* Open Modular — independent clocks, shared harmony and tail handoffs.
  * Pure composition and score validation; used by the shared worker and tests.
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 14;
+  const VERSION = 15;
   const MAX_MEMBERS = 8;
   const MAX_UPPER_VOICES = 4;
   const MAX_BELL_ATTACKS = 15;
@@ -24,6 +24,8 @@
   const ALIGNMENT_RELEASE = 0.24;
   const ALIGNMENT_COOLDOWN = 20;
   const ENVELOPE_CONTRAST_WINDOW = 5;
+  const MAX_FOREGROUND = 3, MIN_RESTRIKE = 6, REVIEW_PERIOD = 0.5;
+  const FOREGROUND_ON = 0.22, FOREGROUND_OFF = 0.18, HARMONIC_LEVEL = 0.03;
   const roomSeconds = version => version >= 8 ? 25 : 10;
   const roomProfile = version => version >= 9 ? "spectral" : "classic";
   const TAIL = roomSeconds(VERSION) + 0.465;
@@ -47,7 +49,8 @@
     { name: "IV6/9", tones: [5, 9, 0, 2, 7] },
     { name: "V9sus4", tones: [7, 0, 2, 5, 9] },
     { name: "V13", tones: [7, 11, 2, 5, 9, 4] },
-    { name: "IVmaj9#11", tones: [5, 9, 0, 4, 7, 11] }
+    { name: "IVmaj9#11", tones: [5, 9, 0, 4, 7, 11] },
+    { name: "Isus2", tones: [0, 2, 7] }, { name: "Isus4", tones: [0, 5, 7] }
   ];
   // Upper intervals above a possible bass root, with optional omissions.
   // These are chord families, not labels claiming every extension is present.
@@ -75,7 +78,7 @@
   }
   // Seconds. A per-event stream keeps envelope draws out of composition,
   // FM, timing, and production; replay never depends on other rendered events.
-  function bellEnvelope(seed, duration, neighbors = []) {
+  function bellEnvelope(seed, duration, neighbors = [], policy = {}) {
     const rng = random((seed ^ 0x454E5650) >>> 0);
     const shapeDraw = rng();
     // Nearby players keep different gestures. Two long swells can coexist,
@@ -89,8 +92,10 @@
     }
     const shapes = [
       { value: "original", weight: 0.4 }, { value: "swell-short", weight: 0.2 },
-      { value: "swell-long", weight: 0.4 }
-    ].filter(s => s.value === "swell-long" ? intervals.length : !neighbors.some(e => e.shape === s.value));
+      { value: "swell-long", weight: 0.4 * (policy.preferLong ? 2.5 : 1) }
+    ].filter(s => (s.value !== "swell-short" || !policy.lasting) &&
+      (s.value === "swell-long" ? intervals.length : !neighbors.some(e => e.shape === s.value)));
+    if (!shapes.length) return null;
     const shape = choose(shapes, () => shapeDraw);
     const attackDraw = rng(), decayDraw = rng();
     let attack = shape === "original" ? 0.01 : 1 + attackDraw * 4;
@@ -145,7 +150,79 @@
     while (tone * Math.pow(2, scaleSemi(index, key) / 12) < BELL_FLOOR) index++;
     return scaleSemi(index, key);
   }
+  // The renderer and conductor share these gain breakpoints. Room energy is
+  // deliberately a deterministic estimate, not analyser/microphone feedback.
+  function bellGainPoints(note, peak) {
+    const e = note.envelope, end = e.shape === "swell-short" ? e.attack + e.decay : note.duration;
+    const points = [{ time: 0, value: 0.0001, curve: "set" },
+      { time: e.attack, value: Math.max(0.0001, peak), curve: e.shape === "original" ? "exponential" : "linear" }];
+    points.push({ time: e.shape === "original" ? end : end - 0.005, value: 0.0001, curve: "exponential" });
+    if (e.shape !== "original") points.push({ time: end, value: 0, curve: "linear" });
+    return points;
+  }
+  function gainAt(points, time) {
+    if (time < 0) return 0;
+    for (let i = 1; i < points.length; i++) if (time <= points[i].time) {
+      const a = points[i - 1], b = points[i], x = clamp((time - a.time) / (b.time - a.time), 0, 1);
+      return b.curve === "exponential" ? a.value * (b.value / a.value) ** x : a.value + (b.value - a.value) * x;
+    }
+    return points.at(-1).value;
+  }
+  function bellPeaks(seed, volume) {
+    const rng = random(seed), count = 2 + Math.floor(rng() * 2);
+    rng(); // planBell's base modulation ratio
+    const amplitudes = Array.from({ length: count }, () => { rng(); return rng(); });
+    const sum = amplitudes.reduce((a, b) => a + b, 0);
+    return amplitudes.map(a => a / sum * volume);
+  }
+  function bellEnergy(note, seed) {
+    const end = note.envelope.shape === "swell-short" ? note.envelope.attack + note.envelope.decay : note.duration;
+    const peaks = note.kind === "bell" ? bellPeaks(seed, note.volume) : [note.volume];
+    const curves = peaks.map(peak => note.kind === "organ" ? [
+      { time: 0, value: 0, curve: "set" }, { time: note.envelope.attack, value: peak, curve: "linear" },
+      { time: note.envelope.attack + note.envelope.hold, value: peak, curve: "linear" },
+      { time: end - 0.01, value: Math.min(0.00001, peak), curve: "exponential" },
+      { time: end, value: 0, curve: "linear" }
+    ] : bellGainPoints(note, peak));
+    const times = [...new Set([0, note.envelope.attack, end - 0.005, end, end + roomSeconds(VERSION),
+      ...curves.flatMap(points => points.map(p => p.time)),
+      ...Array.from({ length: Math.ceil((end + roomSeconds(VERSION)) * 10) + 1 }, (_, i) => i / 10)])]
+      .filter(t => t >= 0).sort((a, b) => a - b);
+    const wet = [0, 0, 0], taus = [25 / 6, 18 / 6, 8 / 6], weights = [0.55, 0.35, 0.1];
+    const levels = [], foreground = [];
+    let previous = 0, previousDry = 0, open = null, harmonicUntil = 0;
+    for (const t of times) {
+      const dry = t >= end || note.volume === 0 ? 0 : curves.reduce((sum, p) => sum + gainAt(p, t), 0) / note.volume;
+      for (let i = 0; i < wet.length; i++) {
+        const fall = Math.exp(-(t - previous) / taus[i]);
+        wet[i] = wet[i] * fall + (dry * dry + previousDry * previousDry) * 0.5 * (1 - fall);
+      }
+      const level = t >= end + roomSeconds(VERSION) ? 0 : Math.max(dry, 0.35 * Math.sqrt(wet.reduce((sum, p, i) => sum + p * weights[i], 0)));
+      const before = levels.at(-1) ?? 0;
+      const crossing = threshold => previous + (t - previous) * clamp((threshold - before) / (level - before), 0, 1);
+      if (open === null && level >= FOREGROUND_ON) open = crossing(FOREGROUND_ON);
+      if (open !== null && level < FOREGROUND_OFF) { foreground.push([open, crossing(FOREGROUND_OFF)]); open = null; }
+      if (level >= HARMONIC_LEVEL) harmonicUntil = t;
+      levels.push(level); previous = t; previousDry = dry;
+    }
+    if (open !== null) foreground.push([open, times.at(-1)]);
+    return { times, levels, foreground, harmonicUntil };
+  }
+  function estimatedLevel(energy, time) {
+    if (time < 0 || time >= energy.times.at(-1)) return 0;
+    let low = 0, high = energy.times.length - 1;
+    while (high - low > 1) { const mid = (low + high) >>> 1; if (energy.times[mid] <= time) low = mid; else high = mid; }
+    const x = (time - energy.times[low]) / (energy.times[high] - energy.times[low]);
+    return energy.levels[low] + (energy.levels[high] - energy.levels[low]) * x;
+  }
+  function pivotProbability(state, at) {
+    if (at < state.upperFreezeUntil || state.suspension) return 0;
+    const ramp = (n, a, b) => clamp((n - a) / (b - a), 0, 1);
+    return 0.04 + 0.96 * Math.max(ramp(at - state.startedAt, 25, 40),
+      ramp(state.moveCount, state.developQuota, state.developQuota + 4));
+  }
   function prominent(note, at) {
+    if (note.energy) return estimatedLevel(note.energy, at - note.at) >= HARMONIC_LEVEL;
     if (note.kind === "bass" || note.kind === "organ") return at < (note.until ?? note.at + note.duration);
     const env = note.envelope;
     const boundary = env?.shape === "swell-short" ? env.attack + env.decay :
@@ -246,6 +323,17 @@
       this.bassRestUntil = now;
       this.lastUpperChange = now;
       this.nextRotation = now + 60 + this.rotationRng() * 30;
+      this.harmonyRng = random((this.seed ^ 0x4841524D) >>> 0);
+      this.handoffRng = random((this.seed ^ 0x48414E44) >>> 0);
+      this.freezeRng = random((this.seed ^ 0x46524545) >>> 0);
+      this.chordState = { homePc: 0, bassRoot: null, chordTones: [...CHORDS[this.chord].tones],
+        startedAt: now, moveCount: 0, developQuota: 3 + Math.floor(this.harmonyRng() * 3),
+        upperFreezeUntil: now, lastBorrowedAt: -Infinity, suspension: null, revision: 0 };
+      this.pendingHandoff = null;
+      this.pendingBass = null;
+      this.nextReviewAt = now + 2.5;
+      this.lastPlannedAt = now;
+      this.initialBassAt = now + 15 + this.bassRng() * 10;
     }
     join(id, { seed, length, now }) {
       if (this.members.has(id)) return;
@@ -267,10 +355,13 @@
         active, activeSince: now, restSince: now, hasEntered: active, targetDuration: duration,
         nextAt: phase, deadline: active ? now + duration : Infinity,
         step: 0, lastSemi: null, lastKey: null, lastChord: [],
-        lastHarmony: -1, peerPitches: new Map(), ending: false, endAt: Infinity
+        lastHarmony: -1, peerPitches: new Map(), ending: false, endAt: Infinity,
+        entryCount: 0, lastStrikeAt: -Infinity
       });
     }
     leave(id, now) {
+      if (this.pendingHandoff?.memberId === id) this.pendingHandoff = null;
+      if (this.chordState.suspension?.performer === id) this.chordState.suspension = null;
       this.members.delete(id);
       for (const [pair, ids] of this.contacts) if (ids.includes(id)) this.contacts.delete(pair);
       // A stopped/closed window cannot play its already dispatched future note.
@@ -285,6 +376,13 @@
         this.lastBassSemi = previous ? Math.round(12 * Math.log2(previous.notes[0].freq / this.tone)) : null;
         this.organEntries = this.events.filter(e => e.notes.some(n => n.kind === "organ")).length;
         this.nextOrganAt = Math.max(now, ...this.sounding.filter(n => n.kind === "organ").map(n => n.until + 20));
+        this.bassLockUntil = now;
+        this.chordState.upperFreezeUntil = now;
+        this.chordState.bassRoot = this.lastBassSemi === null ? null : pc(this.lastBassSemi);
+        this.chordState.chordTones = [...CHORDS[this.chord].tones].map(n => pc(n + this.key));
+        this.pendingBass = null;
+        this.initialBassAt = now + 15;
+        this.bassDue = this.lastBassSemi === null ? Infinity : now + 15;
       }
       this.voicingChanged(now);
     }
@@ -301,16 +399,18 @@
     }
     voicingChanged(at) {
       this.lastUpperChange = Math.max(at, this.lastUpperChange);
-      const target = this.upperTarget();
-      this.bassDue = target >= 2 && this.heldUpper().length === target
-        ? Math.max(this.lastUpperChange + 15 + this.bassRng() * 10, this.bassRestUntil) : Infinity;
+      if (this.chordState.bassRoot === null && this.heldUpper().length >= 2 && !Number.isFinite(this.bassDue))
+        this.bassDue = Math.max(at + 0.25, this.initialBassAt, this.bassRestUntil);
     }
     rotateUpper(at) {
-      if (at < this.bassLockUntil) return;
+      if (at < this.bassLockUntil || this.pendingBass) return;
       const waiting = () => [...this.members.values()].filter(m => !m.active && !m.ending)
         .sort((a, b) => a.restSince - b.restSince || a.id.localeCompare(b.id));
       const retire = () => {
-        const outgoing = this.activeUpper().sort((a, b) => a.activeSince - b.activeSince || a.id.localeCompare(b.id))[0];
+        const outgoing = this.activeUpper().filter(m => m.id !== this.chordState.suspension?.performer)
+          .sort((a, b) => a.activeSince - b.activeSince || a.id.localeCompare(b.id))[0];
+        if (!outgoing) return at;
+        if (this.pendingHandoff?.memberId === outgoing.id) this.pendingHandoff = null;
         outgoing.active = false;
         outgoing.lastSemi = null;
         outgoing.restSince = at;
@@ -363,17 +463,18 @@
       const roles = this.roles();
       return { tone: this.tone, seed: this.seed, harmony: CHORDS[this.chord].name, inversion: this.inversion,
         alignmentCount: this.harmonySerial,
+        chordState: { ...this.chordState, chordAge: Math.max(0, this.lastPlannedAt - this.chordState.startedAt) },
         members: [...this.members.values()].map(m => ({ id: m.id, length: m.length,
           role: m.ending ? "Finishing" : !m.active ? "Resting" : roles.get(m.id).name, bpm: 60 / m.period,
           frequency: m.lastSemi === null ? null : this.tone * Math.pow(2, m.lastSemi / 12), ending: m.ending })) };
     }
     pitchPalette(chord = this.chord, key = this.key) {
-      const tones = CHORDS[chord].tones.map(n => pc(n + key));
-      return { chord: tones, scale: [...new Set([...SCALE.map(n => pc(n + key)), ...tones])] };
+      const tones = chord === this.chord && key === this.key ? this.chordState.chordTones : CHORDS[chord].tones.map(n => pc(n + key));
+      return { chord: tones, scale: SCALE.map(n => pc(n + key)) };
     }
     choosePitch(member, at, chord, key, held) {
       const { scale } = this.pitchPalette(chord, key);
-      const tones = CHORDS[chord].tones.map(n => pc(n + key));
+      const tones = this.pitchPalette(chord, key).chord;
       const roles = this.roles(), role = roles.get(member.id);
       const target = melodicTarget(member, this.tone, key, role.center);
       const others = [...held].filter(([id, semi]) => id !== member.id && semi !== null)
@@ -389,13 +490,15 @@
         const freq = this.tone * Math.pow(2, semi / 12);
         if (freq < BELL_FLOOR || freq > BELL_CEILING || (bass && semi < bass.semi) ||
             !scale.includes(pc(semi)) || [...others, ...reserved].some(n => pc(n.semi) === pc(semi)) ||
-            !compatible(semi, others, tones, scale)) continue;
+            !compatible(semi, others, tones, scale) || !this.safePitch(member, semi, at, tones)) continue;
         const upper = [...others, { semi }];
         const roots = others.length ? this.bassOptions(upper, at, false, key).filter(o => !o.value.borrowed) : [];
         // Look ahead to a complete quartet while the first notes are chosen.
         // This leaves a usable extension and bass root for the fourth player.
         const expandable = roots.filter(o => this.canCompleteUpper(upper, MAX_UPPER_VOICES, tones, scale, o.value));
         const rootChoices = new Set(roots.map(o => pc(o.value.semi))).size;
+        const ninthPotential = roots.some(o => [[2, 4, 7, 11], [2, 3, 7, 10]].some(intervals =>
+          upper.every(n => intervals.includes(pc(n.semi - o.value.semi)))));
         const overlap = overlapWeight(semi, this.sounding, at, member, null, tones, scale);
         if (!overlap) continue;
         const register = Math.abs(12 * Math.log2(freq / role.center));
@@ -404,7 +507,7 @@
         if (tones.includes(pc(semi))) weight *= member.step % 16 >= 13 ? 1.5 : 1.1;
         if (tones.length >= 5 && tones.slice(3).includes(pc(semi))) weight *= 1.6;
         if (semi === member.lastSemi) weight *= 0.7;
-        options.push({ value: semi, weight, rootChoices, expandable: expandable.length });
+        options.push({ value: semi, weight: weight * (ninthPotential ? 3 : 1), rootChoices, expandable: expandable.length });
       }
       if (!options.length) return null;
       const expandable = options.filter(o => o.expandable);
@@ -434,79 +537,163 @@
       };
       return complete(held, 0);
     }
-    releaseContacts(entries) {
-      for (const [pair, ids] of this.contacts) {
-        const members = ids.map(id => this.members.get(id));
-        if (members.some(m => !m || m.ending || !m.active)) { this.contacts.delete(pair); continue; }
-        for (const entry of entries) {
-          const index = ids.indexOf(entry.member.id);
-          if (index < 0) continue;
-          const peer = members[1 - index];
-          const nearest = peer.phase + Math.round((entry.at - peer.phase) / peer.period) * peer.period;
-          if (Math.abs(entry.at - nearest) > ALIGNMENT_RELEASE + 1e-7) this.contacts.delete(pair);
+    safePitch(member, semi, at, chord = this.pitchPalette().chord, strict = false) {
+      const freq = this.tone * 2 ** (semi / 12), scale = SCALE.map(n => pc(n + this.key));
+      if (freq < BELL_FLOOR || freq > BELL_CEILING || !scale.includes(pc(semi))) return false;
+      const others = this.heldUpper().filter(n => n.performer !== member.id);
+      const resolution = this.chordState.suspension;
+      if (resolution && resolution.performer !== member.id) others.push({ semi: resolution.resolveToSemi });
+      const owned = this.sounding.filter(n => n.kind === "bell" && n.performer !== member.id && n.until > at);
+      if ([...others, ...owned].some(n => pc(n.semi) === pc(semi))) return false;
+      const ringing = this.sounding.filter(n => n.at <= at && n.until > at && prominent(n, at));
+      if (ringing.some(n => n.kind !== "bell" && n.bassChord && !n.bassChord.includes(pc(semi)))) return false;
+      if (ringing.some(n => n.kind === "bass" && semi <= n.semi)) return false;
+      const peers = [...others, ...ringing];
+      if (strict && peers.some(n => [1, 6, 11].includes(pc(semi - n.semi)))) return false;
+      return compatible(semi, peers, chord, scale);
+    }
+    pivot(at, kind, chord = this.chord, bass = null) {
+      this.chord = chord;
+      this.harmonySerial++;
+      Object.assign(this.chordState, { startedAt: at, moveCount: 0,
+        developQuota: 3 + Math.floor(this.harmonyRng() * 3), revision: this.harmonySerial,
+        chordTones: bass ? [0, ...bass.tones].map(n => pc(n + bass.semi)) : CHORDS[chord].tones.map(n => pc(n + this.key)) });
+      return { kind, revision: this.harmonySerial };
+    }
+    proposeSlide(member, at) {
+      if (member.lastSemi === null) return null;
+      const held = this.heldUpper().filter(n => n.performer !== member.id), choices = [];
+      for (const delta of [-2, -1, 1, 2]) {
+        const semi = member.lastSemi + delta, pitches = [...held.map(n => pc(n.semi)), pc(semi)];
+        for (let chord = 0; chord < CHORDS.length; chord++) {
+          const tones = CHORDS[chord].tones.map(n => pc(n + this.key));
+          if (pitches.every(n => tones.includes(n)) && this.safePitch(member, semi, at, tones))
+            choices.push({ value: { semi, chord }, weight: (chord === this.chord ? 0.35 : 1) *
+              (tones.length >= 5 ? 2.5 : 1) / (1 + tones.length - pitches.length) });
         }
       }
+      return choices.length ? choose(choices, this.harmonyRng) : null;
     }
-    synchronize(entries) {
-      // Only actual, accepted strikes qualify. Clock projections and skipped
-      // pulses cannot change harmony. New voices first establish their note.
-      const voices = entries.filter(e => e.member.lastSemi !== null);
-      if (voices.length !== entries.length || voices.length < 2 ||
-          voices.at(-1).at - voices[0].at > ALIGNMENT_WINDOW + 1e-7) return null;
-      let fresh = false;
-      for (let i = 0; i < voices.length; i++) for (let j = i + 1; j < voices.length; j++) {
-        const ids = [voices[i].member.id, voices[j].member.id].sort(), pair = ids.join("|");
-        if (!this.contacts.has(pair)) fresh = true;
-        this.contacts.set(pair, ids);
+    develop(member, at) {
+      const previous = member.lastSemi;
+      if (previous === null) return { semi: this.choosePitch(member, at, this.chord, this.key,
+        new Map(this.activeUpper().map(m => [m.id, m.lastSemi]))), motion: "enter" };
+      const chord = this.pitchPalette().chord, options = [];
+      for (let semi = -12; semi <= 24; semi++) {
+        if (!this.safePitch(member, semi, at)) continue;
+        if (semi === previous) options.push({ value: { semi, motion: "hold" }, weight: 0.35 });
+        else if (Math.abs(semi - previous) === 12)
+          options.push({ value: { semi, motion: "register" }, weight: 0.2 });
+        else if (chord.includes(pc(semi))) options.push({ value: { semi, motion: "develop" },
+          weight: 0.35 * Math.exp(-Math.abs(semi - previous) / 5) });
       }
-      const at = voices[0].at;
-      if (!fresh || at < this.nextAlignmentChange || at < this.bassLockUntil) return null;
-      this.sounding = this.sounding.filter(n => n.until > at);
-      const participants = new Set(voices.map(e => e.member.id));
-      const held = new Map(this.activeUpper().map(m => [m.id, m.lastSemi]));
-      const current = this.pitchPalette().chord;
-      const fixed = [...held].filter(([id, semi]) => !participants.has(id) && semi !== null).map(([, semi]) => semi);
-      const recent = this.events.filter(e => at - e.at < 45 && e.notes[0].kind === "bell")
-        .map(e => pc(Math.round(12 * Math.log2(e.notes[0].freq / this.tone))));
-      const keys = this.harmonySerial >= 2 && this.rng() < 0.12
-        ? [this.key, pc(this.key + (this.rng() < 0.5 ? 7 : -7))] : [this.key];
-      const options = keys.flatMap(key => CHORDS.map((c, chord) => {
-        const palette = this.pitchPalette(chord, key);
-        if (fixed.some(semi => !palette.scale.includes(pc(semi)))) return null;
-        const shared = current.filter(n => palette.chord.includes(n)).length;
-        const fit = recent.length ? recent.filter(n => palette.chord.includes(n)).length / recent.length : 0;
-        const color = (c.tones.length >= 5 ? 2.5 : c.tones.length === 4 ? 1 : 0.5) *
-          (c.name.startsWith("V") && !c.name.startsWith("IV") ? 0.5 : 1);
-        return { value: { chord, key }, weight: color * (1 + shared) * (1 + fit) *
-          (chord === this.chord && key === this.key ? 2.5 : 1) };
-      }).filter(Boolean));
-      const next = choose(options, this.rng), pitches = new Map();
-      for (const { member, at: strikeAt } of voices) {
-        const semi = this.choosePitch(member, strikeAt, next.chord, next.key, held);
-        if (semi === null) return null; // Keep the old voicing; wait for a fresh meeting.
-        pitches.set(member.id, semi);
-        held.set(member.id, semi);
+      // A suspension belongs to one performer and reserves its resolution.
+      // Do not introduce one while a pitched accompaniment is prominent.
+      if (!this.chordState.suspension && this.activeUpper().length > 1 && chord.includes(pc(previous)) &&
+          !this.sounding.some(n => n.kind !== "bell" && prominent(n, at))) {
+        const root = this.chordState.bassRoot ?? pc(CHORDS[this.chord].tones[0] + this.key);
+        for (const delta of [-2, -1, 1, 2]) {
+          const semi = previous + delta;
+          if (!chord.includes(pc(semi)) && [2, 5].includes(pc(semi - root)) && this.safePitch(member, semi, at, chord, true))
+            options.push({ value: { semi, motion: "suspend", resolveToSemi: previous }, weight: 0.1 });
+        }
       }
-      const palette = this.pitchPalette(next.chord, next.key);
-      const notes = [...held.values()].filter(n => n !== null).map(semi => ({ semi }));
-      if (!notes.every(n => compatible(n.semi, notes, palette.chord, palette.scale))) return null;
-      if (next.chord === this.chord && next.key === this.key &&
-          voices.every(e => pitches.get(e.member.id) === e.member.lastSemi)) return null;
-      this.chord = next.chord;
-      this.key = next.key;
-      this.inversion = null;
-      this.nextAlignmentChange = at + ALIGNMENT_COOLDOWN;
-      const alignment = { id: ++this.harmonySerial, at, performers: [...participants], pitches };
-      this.lastAlignment = { id: alignment.id, at, performers: alignment.performers };
-      return alignment;
+      // A held pitch remains a safe continuity fallback when every move is blocked.
+      return options.length ? choose(options, this.harmonyRng) : { semi: previous, motion: "hold" };
+    }
+    conduct(member, at, ending = false) {
+      const state = this.chordState, previous = member.lastSemi;
+      if (state.suspension?.performer === member.id) {
+        const semi = state.suspension.resolveToSemi;
+        return this.safePitch(member, semi, at) ? { semi, motion: "resolve" } : null;
+      }
+      if (ending && previous !== null) return { semi: previous, motion: "hold" };
+      if (previous !== null && this.activeUpper().some(m => m.lastSemi === null)) return { semi: previous, motion: "hold" };
+      if (at < state.upperFreezeUntil || this.pendingBass) return previous === null ? null : { semi: previous, motion: "hold" };
+      if (this.activeUpper().length > 1 && previous !== null && this.harmonyRng() < pivotProbability(state, at)) {
+        if (at >= Math.max(this.bassRestUntil, state.startedAt + 15) && !state.suspension && this.harmonyRng() < 0.65) {
+          const bass = this.chooseBass(this.heldUpper(), at);
+          if (bass && (this.lastBassSemi === null || pc(bass.semi) !== pc(this.lastBassSemi)))
+            return { semi: previous, motion: "hold", bass };
+        }
+        const slide = this.proposeSlide(member, at);
+        if (slide) return { ...slide, motion: "slide" };
+      }
+      return this.develop(member, at);
+    }
+    foregroundIntervals(extra = null) {
+      const notes = this.sounding.filter(n => n.kind === "bell" && n.energy);
+      if (extra) notes.push(extra);
+      return notes.flatMap(n => n.energy.foreground.map(([a, b]) => [n.at + a, n.at + b]));
+    }
+    roomFits(at, energy) {
+      const intervals = this.foregroundIntervals({ at, energy });
+      if (this.pendingHandoff) for (const [a, b] of this.pendingHandoff.draft.energy.foreground)
+        intervals.push([this.pendingHandoff.at + a, this.pendingHandoff.at + b]);
+      const boundaries = intervals.flatMap(([a, b]) => [[a, 1], [b, -1]])
+        .sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      let count = 0;
+      for (const [time, delta] of boundaries) {
+        count += delta;
+        if (time >= at && count > MAX_FOREGROUND) return false;
+      }
+      return true;
+    }
+    floorAt(at) {
+      const intervals = this.foregroundIntervals();
+      let count = intervals.filter(([a, b]) => a <= at && b > at).length;
+      if (count <= 1) return at;
+      const edges = intervals.flatMap(([a, b]) => [[a, 1], [b, -1]])
+        .filter(([t]) => t > at && t <= at + 10).sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+      for (const [time, delta] of edges) { count += delta; if (count <= 1) return time; }
+      return Infinity;
+    }
+    draftBell(member, at, reason = "pulse") {
+      const rng = random((member.seed ^ Math.imul(member.entryCount + 1, 0x9E3779B9) ^ 0x45564E54) >>> 0);
+      const ending = at >= member.deadline, duration = ending ? 45 : 30 + rng() * 30;
+      const seed = Math.floor(rng() * 4294967296);
+      const neighbors = this.sounding.filter(n => n.kind === "bell" && n.performer !== member.id &&
+        n.at <= at && at - n.at <= ENVELOPE_CONTRAST_WINDOW + (reason === "handoff" ? 1.2 : 0)).map(n => n.envelope);
+      const pending = this.pendingHandoff;
+      if (pending && pending.memberId !== member.id && Math.abs(pending.at - at) <= ENVELOPE_CONTRAST_WINDOW)
+        neighbors.push(pending.draft.note.envelope);
+      const envelope = bellEnvelope(seed, duration, neighbors, { lasting: reason !== "pulse" || ending,
+        preferLong: reason === "response" });
+      if (!envelope) return null;
+      const mixRng = random((member.seed ^ Math.imul(member.entryCount + 1, 0x85EBCA6B) ^ 0x4D4958) >>> 0);
+      const mix = this.production(member, at, this.roles().get(member.id), this.roles().size, mixRng);
+      const note = { kind: "bell", duration: envelope.shape === "swell-short" ? 9 : duration,
+        volume: mix.volume, production: mix.production, envelope, tension: 0.12, instability: 0.12 };
+      return { seed, note, energy: bellEnergy(note, seed), panCenter: mix.panCenter, ending, reason };
+    }
+    reserveHandoff(at, response = null) {
+      if (this.pendingHandoff) return;
+      const floor = this.floorAt(at);
+      if (!response && !Number.isFinite(floor)) return;
+      const candidates = this.activeUpper().filter(m => m.id !== response?.performer)
+        .sort((a, b) => a.lastStrikeAt - b.lastStrikeAt || a.activeSince - b.activeSince || a.id.localeCompare(b.id));
+      if (!candidates.length) return;
+      const member = candidates[0], reason = response ? "response" : "handoff";
+      const gap = response ? 2 + this.handoffRng() * 2 : 1 + this.handoffRng() * 2;
+      const target = (response ? response.at : floor) + gap;
+      let when = Math.max(at + 0.25, target, member.lastStrikeAt + MIN_RESTRIKE, member.nextStrikeAt);
+      const draft = this.draftBell(member, when, reason);
+      if (!draft) return;
+      // Handoff timing refers to the audible rise, not the peak five seconds later.
+      if (!response) when = Math.max(at + 0.25, target - draft.energy.foreground[0][0],
+        member.lastStrikeAt + MIN_RESTRIKE, member.nextStrikeAt);
+      if (response && when > response.at + 4 + 1e-9) return;
+      if (!this.roomFits(when, draft.energy)) return;
+      this.pendingHandoff = { memberId: member.id, at: when, draft, floorAt: floor };
     }
     bassOptions(held, at, includeRinging = true, key = this.key) {
       const scale = SCALE.map(n => pc(n + key));
       const pcs = [...new Set(held.map(n => pc(n.semi)))];
       if (pcs.length < 2 || pcs.length !== held.length) return [];
-      const fifthRoot = pcs.find(n => pcs.length === 2 && pcs.includes(pc(n + 7)));
+      const fifthRoot = pcs.length === 2 && pcs.includes(this.chordState.homePc) && pcs.includes(pc(this.chordState.homePc + 7))
+        ? this.chordState.homePc : undefined;
       const borrowedRoot = fifthRoot === undefined ? null : pc(fifthRoot + 8);
-      const ringing = includeRinging ? this.sounding.filter(n => n.kind === "bell" && prominent(n, at)) : [];
+      const ringing = includeRinging ? this.sounding.filter(n => n.at <= at && prominent(n, at)) : [];
       const options = [];
       const lowest = Math.ceil(12 * Math.log2(BASS_FLOOR / this.tone));
       const highest = Math.floor(12 * Math.log2(BASS_CEILING / this.tone));
@@ -517,8 +704,9 @@
             held.some(n => n.semi <= semi) || (borrowed && root !== borrowedRoot)) continue;
         const notes = [...held, ...ringing];
         const families = BASS_FAMILIES.filter(f => (!borrowed || f.name === "maj9") && notes.every(n =>
-          f.tones.includes(pc(n.semi - semi)) && (pc(n.semi - semi) !== 11 || n.semi - semi >= 11) &&
-          (pc(n.semi - semi) !== 6 || n.semi - semi >= 18)));
+          (f.tones.includes(pc(n.semi - semi)) || n.kind !== "bell" && pc(n.semi - semi) === 0) &&
+          (pc(n.semi - semi) !== 11 || Math.abs(n.semi - semi) >= 11) &&
+          (pc(n.semi - semi) !== 6 || Math.abs(n.semi - semi) >= 18)));
         if (!families.length) continue;
         const rank = f => f.weight * (1 + f.color.filter(interval => pcs.includes(pc(root + interval))).length * 0.3);
         const family = families.sort((a, b) => rank(b) - rank(a))[0];
@@ -531,7 +719,7 @@
     chooseBass(held, at = 0) {
       const options = this.bassOptions(held, at);
       const borrowed = options.filter(o => o.value.borrowed), diatonic = options.filter(o => !o.value.borrowed);
-      const useBorrowed = borrowed.length && this.bassRng() < 0.15;
+      const useBorrowed = borrowed.length && at - this.chordState.lastBorrowedAt >= 180 && this.bassRng() < 0.1;
       let choices = useBorrowed ? borrowed : diatonic;
       const differentRoots = choices.filter(o => this.lastBassSemi === null || pc(o.value.semi) !== pc(this.lastBassSemi));
       if (differentRoots.length) choices = differentRoots;
@@ -599,8 +787,12 @@
       const held = this.heldUpper(), target = this.upperTarget();
       const audible = held.filter(n => this.sounding.some(old => old.kind === "bell" &&
         old.performer === n.performer && old.at <= at && old.until > at));
-      const bass = held.length === target && audible.length >= 2 && at >= this.bassLockUntil && this.occupiedUpper(at).size <= target
-        ? this.chooseBass(held, at) : null;
+      const reserved = this.pendingBass?.choice;
+      const selected = reserved ? this.bassOptions(held, at).find(o => o.value.semi === reserved.semi &&
+        o.value.family === reserved.family)?.value : null;
+      const bass = held.length === target && audible.length >= 2 && at >= Math.max(this.bassRestUntil, this.chordState.startedAt + 15) &&
+        !this.chordState.suspension && this.occupiedUpper(at).size <= target
+        ? (selected || this.chooseBass(held, at)) : null;
       if (!bass) { this.bassDue = at + 5; return null; }
       const owner = this.activeUpper().sort((a, b) => b.deadline - a.deadline || a.id.localeCompare(b.id))[0];
       const duration = 28, attack = 3 + this.bassRng();
@@ -612,23 +804,30 @@
         seed: Math.floor(this.bassRng() * 4294967296), notes: [note, ...this.organNotes(bass, held, at)], ending: false,
         harmony: CHORDS[this.chord].name, key: this.key, inversion: null, motion: "bass",
         bass: { root: pc(bass.semi), borrowed: bass.borrowed, family: bass.family,
-          chord: [0, ...bass.tones].map(n => pc(n + bass.semi)), settledSince: this.lastUpperChange,
+          chord: [0, ...bass.tones].map(n => pc(n + bass.semi)), settledSince: this.chordState.startedAt,
           upper: held.map(n => ({ ...n })) } };
       this.lastBassSemi = bass.semi;
-      this.bassLockUntil = at + Math.max(...event.notes.map(n => n.duration)) + TAIL;
-      this.bassRestUntil = this.bassLockUntil + 20 + this.bassRng() * 15;
-      this.bassDue = this.bassRestUntil;
+      this.pivot(at + attack, "bass", this.chord, bass);
+      this.chordState.bassRoot = pc(bass.semi);
+      if (bass.borrowed) this.chordState.lastBorrowedAt = at;
+      this.bassLockUntil = at + attack + 10 + this.freezeRng() * 5;
+      this.chordState.upperFreezeUntil = this.bassLockUntil;
+      this.bassRestUntil = at + duration + TAIL;
+      this.bassDue = Infinity;
+      this.pendingBass = null;
+      event.conductor = { kind: "bass", revision: this.chordState.revision, bassRoot: this.chordState.bassRoot,
+        upperFreezeUntil: this.chordState.upperFreezeUntil, chordTones: [...this.chordState.chordTones] };
+      event.bass.freezeUntil = this.bassLockUntil;
       for (const n of event.notes) this.sounding.push({ semi: Math.round(12 * Math.log2(n.freq / this.tone)),
         kind: n.kind, performer: owner.id, at, duration: n.duration,
-        until: at + n.duration + TAIL, envelope: n.envelope });
+        until: at + n.duration + TAIL, envelope: n.envelope,
+        energy: bellEnergy(n, event.seed), bassChord: [...event.bass.chord] });
       return event;
     }
-    production(member, at, role, count) {
+    production(member, at, role, count, random = member.mixRng) {
       // A separate random stream keeps production decisions out of melodic timing.
-      const random = member.mixRng;
-      if (member.panCenter === null) member.panCenter = role.pan;
-      else member.panCenter += clamp(role.pan - member.panCenter, -0.18, 0.18);
-      const panStart = clamp(member.panCenter + (random() - 0.5) * 0.035, -0.6, 0.6);
+      const panCenter = member.panCenter === null ? role.pan : member.panCenter + clamp(role.pan - member.panCenter, -0.18, 0.18);
+      const panStart = clamp(panCenter + (random() - 0.5) * 0.035, -0.6, 0.6);
       const panEnd = clamp(panStart + (random() - 0.5) * 0.08, -0.6, 0.6);
       // Keep contrast across successive entries, and include the tails of voices
       // that have finished/left. This is a planning estimate, not microphone input.
@@ -638,72 +837,68 @@
         .map(n => (n.brightness || 0) * Math.exp(-Math.max(0, at - n.at) / (n.duration * 0.45)));
       const brightest = Math.max(0, ...peers, ...tails);
       const brightness = Math.min(0.26 + random() * 0.52, clamp(0.98 - brightest, 0.18, 0.78));
-      member.brightness = brightness;
       const audible = new Set(this.activeUpper().map(m => m.id));
       for (const note of this.sounding)
         if (note.kind === "bell" && at - note.at < note.duration * 0.5) audible.add(note.performer);
-      return { production: { panStart, panEnd, brightness },
+      return { production: { panStart, panEnd, brightness }, panCenter,
         volume: 0.4 / Math.sqrt(Math.max(count, audible.size)) * (1 - 0.12 * brightness) *
           Math.min(1, Math.sqrt(member.period / 7.5)) };
     }
-    makeEvent(member, at, alignment = null) {
+    makeEvent(member, at, draft = null) {
       this.sounding = this.sounding.filter(n => n.until > at);
-      const roles = this.roles(), role = roles.get(member.id);
-      const { chord } = this.pitchPalette();
-      const previous = member.lastSemi;
-      let semi = alignment?.pitches.get(member.id) ?? previous;
-      if (semi === null) {
-        const held = new Map(this.activeUpper().map(m => [m.id, m.lastSemi]));
-        if (alignment) for (const [id, pitch] of alignment.pitches) held.set(id, pitch);
-        semi = this.choosePitch(member, at, this.chord, this.key, held);
-      }
-      if (semi === null) return null;
-      const wantsEnd = at >= member.deadline;
-      const duration = wantsEnd ? 45 : 30 + member.rng() * 30;
-      const notes = [{ kind: "bell", freq: this.tone * Math.pow(2, semi / 12), duration,
-        ...this.production(member, at, role, roles.size),
-        tension: chord.includes(pc(semi)) ? (pc(semi) === chord[3] ? 0.24 : 0.12) : 0.25, instability: 0.12 }];
-      const event = { id: ++this.sequence, at, performer: member.id,
-        seed: Math.floor(member.rng() * 4294967296), notes, ending: wantsEnd,
-        harmony: CHORDS[this.chord].name, key: this.key, inversion: this.inversion,
-        motion: previous === null ? "enter" : semi === previous ? "hold" : "alignment" };
-      const neighbors = this.sounding.filter(n => n.kind === "bell" && n.performer !== member.id &&
-        n.at <= at && at - n.at <= ENVELOPE_CONTRAST_WINDOW).map(n => n.envelope);
-      notes[0].envelope = bellEnvelope(event.seed, duration, neighbors);
-      const env = notes[0].envelope;
-      // Quick fades keep their compact synthesis window; long sounds carry
-      // across several pulses instead of imposing a longer wait for a strike.
-      if (env.shape === "swell-short") notes[0].duration = 9;
-      const soundDuration = env.shape === "swell-short" ? env.attack + env.decay : duration;
-      // Clocks keep their phase; a voice simply rests through some pulses.
-      member.nextStrikeAt = at + 9 * Math.max(1, roles.size / 3) + member.spaceRng() * 3;
-      if (alignment?.pitches.has(member.id)) event.alignment = {
-        id: alignment.id, at: alignment.at, performers: alignment.performers
+      draft ??= this.draftBell(member, at);
+      if (!draft || !this.roomFits(at, draft.energy)) return null;
+      const ending = at >= member.deadline;
+      const proposal = this.conduct(member, at, ending);
+      if (!proposal || proposal.semi === null) return null;
+      const previous = member.lastSemi, semi = proposal.semi;
+      if (proposal.motion === "slide") this.pivot(at, "slide", proposal.chord);
+      if (proposal.motion === "resolve") this.chordState.suspension = null;
+      if (proposal.motion === "suspend") this.chordState.suspension = {
+        performer: member.id, neighborPc: pc(semi), resolveToSemi: proposal.resolveToSemi
       };
-      for (const note of notes) this.sounding.push({
-        semi: Math.round(12 * Math.log2(note.freq / this.tone)), kind: note.kind,
-        performer: member.id, at, duration: note.duration, until: at + soundDuration + TAIL,
-        brightness: note.production.brightness, envelope: note.envelope, roomSeconds: roomSeconds(VERSION)
-      });
+      const note = { ...draft.note, freq: this.tone * 2 ** (semi / 12),
+        tension: this.pitchPalette().chord.includes(pc(semi)) ? 0.12 : 0.25 };
+      const event = { id: ++this.sequence, at, performer: member.id, seed: draft.seed, notes: [note],
+        ending, harmony: CHORDS[this.chord].name, key: this.key, inversion: this.inversion,
+        motion: proposal.motion, trigger: draft.reason,
+        conductor: { kind: proposal.motion, revision: this.chordState.revision,
+          bassRoot: this.chordState.bassRoot, chordTones: [...this.chordState.chordTones],
+          upperFreezeUntil: this.chordState.upperFreezeUntil } };
+      const soundDuration = note.envelope.shape === "swell-short" ? note.envelope.attack + note.envelope.decay : note.duration;
+      this.sounding.push({ semi, kind: "bell", performer: member.id, at, duration: note.duration,
+        until: at + soundDuration + TAIL, brightness: note.production.brightness,
+        envelope: note.envelope, roomSeconds: roomSeconds(VERSION), energy: draft.energy });
       member.lastSemi = semi;
-      if (previous === null || alignment?.pitches.has(member.id)) {
-        member.lastKey = this.key;
-        member.lastChord = chord;
-        member.lastHarmony = this.harmonySerial;
-        member.peerPitches = new Map([...this.members.values()].map(m => [m.id, m.lastSemi]));
-        member.step++;
-      }
-      // End on the held pitch, even if no further meeting occurs.
-      if (wantsEnd) {
+      member.lastStrikeAt = at;
+      member.nextStrikeAt = at + MIN_RESTRIKE;
+      // A semitone suspension resolves only after its own old pitch is quiet.
+      if (proposal.motion === "suspend" && Math.abs(semi - proposal.resolveToSemi) === 1)
+        member.nextStrikeAt = Math.max(member.nextStrikeAt, at + draft.energy.harmonicUntil + 0.2);
+      member.entryCount++;
+      member.panCenter = draft.panCenter;
+      member.brightness = note.production.brightness;
+      member.lastKey = this.key;
+      member.lastChord = [...this.chordState.chordTones];
+      member.lastHarmony = this.harmonySerial;
+      member.peerPitches = new Map([...this.members.values()].map(m => [m.id, m.lastSemi]));
+      member.step++;
+      this.chordState.moveCount++;
+      if (ending) {
         member.ending = true;
         member.endAt = Math.max(at + soundDuration + TAIL,
           ...this.sounding.filter(n => n.performer === member.id).map(n => n.until));
+        if (this.chordState.suspension?.performer === member.id) this.chordState.suspension = null;
       }
-      if (previous !== semi || alignment?.pitches.has(member.id) || wantsEnd) this.voicingChanged(at);
+      if (previous !== semi || ending) this.voicingChanged(at);
+      if (proposal.bass && !ending) {
+        this.pendingBass = { choice: proposal.bass };
+        this.bassDue = at + 0.25;
+      }
       return event;
     }
     plan(now, horizon = now + 2.5) {
-      const ended = [];
+      const ended = [], events = [];
       for (const member of this.members.values()) {
         if (!member.active && !member.ending && member.hasEntered && member.deadline <= now) {
           member.ending = true;
@@ -712,48 +907,57 @@
         if (member.ending && member.endAt <= now) {
           ended.push(member.id);
           this.members.delete(member.id);
+          if (this.chordState.suspension?.performer === member.id) this.chordState.suspension = null;
         } else if (!member.ending && member.nextAt < now + 0.25) {
-          for (const [pair, ids] of this.contacts) if (ids.includes(member.id)) this.contacts.delete(pair);
           member.pulse = Math.ceil((now + 0.25 - member.phase) / member.period);
           member.nextAt = member.phase + member.pulse * member.period;
         }
       }
-      const events = [];
-      for (let guard = 0; guard < MAX_MEMBERS * 8; guard++) {
+      // A suspended scheduler drops missed entries; it never catches up in a burst.
+      if (this.nextReviewAt < now + 0.25) this.nextReviewAt = now + 0.25;
+      if (this.pendingHandoff && this.pendingHandoff.at < now + 0.25) this.pendingHandoff = null;
+      if (this.bassDue < now + 0.25) { this.bassDue = now + 15; this.pendingBass = null; }
+      for (let guard = 0; guard < 256; guard++) {
         const upcoming = [...this.members.values()].filter(m => !m.ending)
           .sort((a, b) => a.nextAt - b.nextAt || a.id.localeCompare(b.id));
-        if (upcoming.length && this.bassDue <= Math.min(horizon, upcoming[0].nextAt)) {
-          // A suspended scheduler skips an overdue bass entry, never catches up.
-          if (this.bassDue < now + 0.25) { this.bassDue = now + 15; continue; }
-          const event = this.makeBassEvent(this.bassDue);
-          if (event) { events.push(event); this.events.push(event); }
+        if (!upcoming.length) break;
+        const at = Math.min(upcoming[0].nextAt, this.nextReviewAt, this.pendingHandoff?.at ?? Infinity, this.bassDue);
+        if (at > horizon) break;
+        this.lastPlannedAt = at;
+        this.sounding = this.sounding.filter(n => n.until > at);
+        this.rotateUpper(at);
+        // Rotation may cancel the reservation whose timestamp selected this turn.
+        if (at !== this.bassDue && at !== this.nextReviewAt && at !== this.pendingHandoff?.at && at !== upcoming[0].nextAt) continue;
+        let event = null;
+        if (at === this.bassDue) {
+          event = this.makeBassEvent(at);
+          if (!event) this.pendingBass = null;
+        } else if (at === this.nextReviewAt) {
+          this.nextReviewAt += REVIEW_PERIOD;
+          this.reserveHandoff(at);
           continue;
-        }
-        if (!upcoming.length || upcoming[0].nextAt > horizon) break;
-        const first = upcoming[0].nextAt;
-        this.rotateUpper(first);
-        // Include the full 120 ms encounter even across the normal lookahead
-        // boundary, without moving any timestamp or splitting a meeting in two.
-        const group = upcoming.filter(m => m.nextAt - first <= ALIGNMENT_WINDOW + 1e-7 && m.nextAt < this.bassDue)
-          .map(member => ({ member, at: member.nextAt }));
-        this.releaseContacts(group);
-        const accepted = [];
-        for (const entry of group) {
-          const { member, at } = entry;
-          member.nextAt = member.phase + (++member.pulse) * member.period;
-          if (!member.active || at < member.nextStrikeAt) continue;
-          if (member.lastSemi !== null && at < member.deadline && member.spaceRng() < 0.08) continue;
-          this.attacks = this.attacks.filter(e => e.at > at - 60);
-          if (this.attacks.length + accepted.length < MAX_BELL_ATTACKS) accepted.push(entry);
-        }
-        const alignment = this.synchronize(accepted);
-        for (const { member, at } of accepted) {
-          const event = this.makeEvent(member, at, alignment);
-          if (event) {
-            events.push(event);
-            this.events.push(event);
-            this.attacks.push({ at, performer: member.id });
+        } else {
+          let member, draft;
+          const pending = this.pendingHandoff;
+          if (pending?.at === at) {
+            this.pendingHandoff = null;
+            member = this.members.get(pending.memberId);
+            draft = pending.draft;
+          } else {
+            member = upcoming[0];
+            member.nextAt = member.phase + (++member.pulse) * member.period;
+            if (this.pendingHandoff?.memberId === member.id) continue;
           }
+          if (!member?.active || member.ending || at < member.nextStrikeAt) continue;
+          this.attacks = this.attacks.filter(e => e.at > at - 60);
+          if (this.attacks.length >= MAX_BELL_ATTACKS) continue;
+          event = this.makeEvent(member, at, draft);
+          if (event) this.attacks.push({ at, performer: member.id });
+        }
+        if (event) {
+          events.push(event); this.events.push(event);
+          if (event.notes[0].kind === "bell" && event.notes[0].envelope.shape === "original" && this.handoffRng() < 0.7)
+            this.reserveHandoff(at, event);
         }
       }
       events.sort((a, b) => a.at - b.at || a.id - b.id);
@@ -773,7 +977,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -840,7 +1044,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, validateScore };
+    bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

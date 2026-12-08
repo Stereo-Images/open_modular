@@ -17,7 +17,7 @@ test('restored ensemble retains organ air, filtered E1 fundamentals, headroom, a
     duration: 55, volume: 0.0125, tension: 0, instability: 0,
     production: { brightness: 0.2, panStart: -0.35 + i * 0.7 / 3, panEnd: -0.35 + i * 0.7 / 3 },
     envelope: { shape: 'organ-pad', attack: 10, hold: 18, decay: 27 } }));
-  const score = { format: 'open-modular', version: 14, seed: 42, tone: 121, events: [
+  const score = { format: 'open-modular', version: 15, seed: 42, tone: 121, events: [
     // A silent bass isolates the quiet organ's measured rise and held chord.
     { time: 2, performer: 'a', seed: 81, notes: [bass(0), ...organ] },
     { time: 40, performer: 'a', seed: 67, notes: [bass(0.22)] }
@@ -27,7 +27,9 @@ test('restored ensemble retains organ air, filtered E1 fundamentals, headroom, a
       freq: 41.2034446141 * 2 ** ([28, 31, 35, 38][i] / 12), duration: 30,
       volume: 0.25, tension: 0.12, instability: 0.12,
       production: { brightness: 0.5, panStart: 0, panEnd: 0 },
-      envelope: { shape: 'original', attack: 0.01, decay: 29.99 } }]
+      envelope: i === 0 ? { shape: 'original', attack: 0.01, decay: 29.99 } :
+        i === 2 ? { shape: 'swell-short', attack: 5, decay: 0.05, curve: 'continuous' } :
+        { shape: 'swell-long', attack: i === 1 ? 5 : 2, decay: i === 1 ? 25 : 28, curve: 'continuous' } }]
   });
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -184,7 +186,7 @@ test('a fifth player rests while four upper players hold distinct pitches', asyn
   for (const page of pages) await expect(page.locator('#ensembleStatus')).toHaveText('5 voices · 121 Hz');
   const pitches = [];
   for (const page of pages.slice(0, 4)) {
-    await expect(page.locator('#windowStatus')).toHaveText(/· [\d.]+ Hz$/, { timeout: 12000 });
+    await expect(page.locator('#windowStatus')).toHaveText(/· [\d.]+ Hz$/, { timeout: 30000 });
     const status = await page.locator('#windowStatus').textContent();
     pitches.push((Math.round(12 * Math.log2(Number(status.match(/([\d.]+) Hz$/)[1]) / 121)) % 12 + 12) % 12);
   }

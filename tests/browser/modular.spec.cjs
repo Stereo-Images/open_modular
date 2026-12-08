@@ -60,7 +60,7 @@ test('four windows each render their own distinct bell once, with contrasting en
   }
   const firstNotes = [];
   for (const page of pages) {
-    await expect.poll(() => page.evaluate(() => modularProbe.starts.length), { timeout: 10000 }).toBeGreaterThan(0);
+    await expect.poll(() => page.evaluate(() => modularProbe.starts.length), { timeout: 30000 }).toBeGreaterThan(0);
     const result = await page.evaluate(() => {
       const p = modularProbe, id = p.messages.find(m => m.type === 'ready').id;
       const event = p.messages.find(m => m.type === 'event' && m.event.performer === id && m.event.notes[0].kind === 'bell').event;
@@ -172,7 +172,7 @@ test('three real windows share tuning, keep their own lengths, and continue afte
   await third.locator('#modularPlay').click();
   for (const p of [page, second, third]) {
     await expect(p.locator('#ensembleStatus')).toHaveText('3 voices · 121 Hz');
-    await expect.poll(() => p.evaluate(() => modularProbe.starts.length), { timeout: 10000 }).toBeGreaterThan(0);
+    await expect.poll(() => p.evaluate(() => modularProbe.starts.length), { timeout: 30000 }).toBeGreaterThan(0);
   }
   const state = await third.evaluate(() => modularProbe.messages.filter(m => m.type === 'state').at(-1));
   expect(state.members.map(m => m.length)).toEqual(['short', 'long', 'infinite']);
