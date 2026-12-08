@@ -4,7 +4,7 @@ const { Ensemble, validateScore, TAIL, BASS_FLOOR, MAX_BELL_ATTACKS, prominent }
 const pc = n => ((n % 12) + 12) % 12;
 const semi = (freq, tone) => Math.round(12 * Math.log2(freq / tone));
 const soundDuration = n => n.envelope?.shape === 'swell-short' ? n.envelope.attack + n.envelope.decay : n.duration;
-function make(count = 3, seed = 42, tone = 60.5) {
+function make(count = 3, seed = 42, tone = 121) {
   const e = new Ensemble({ seed, tone, now: 0 });
   for (let i = 0; i < count; i++) e.join('w' + i, { seed: (seed ^ (81 + i * 136)) >>> 0, length: 'infinite', now: 0 });
   return e;
@@ -36,7 +36,7 @@ test('upper triads admit contrasting diatonic roots and repeated bass entries ch
 });
 
 test('extended upper voicings admit full ninths and several contrasting bass interpretations', () => {
-  const e = make(0, 42, 66);
+  const e = make(0, 42, 132);
   const majorNinth = e.bassOptions([4, 7, 11, 14].map(semi => ({ semi })), 0);
   assert.ok(majorNinth.some(o => pc(o.value.semi) === 0 && o.value.family === 'maj9'));
   const upper = [0, 4, 7, 11].map(semi => ({ semi }));
@@ -94,7 +94,7 @@ test('borrowed flat-six roots occur occasionally only under an open fifth with a
 
 test('seeded ensembles remain distinct, sparse, and stable through delayed bass blooms and full tails', () => {
   let bassCount = 0, borrowedCount = 0;
-  for (const tone of [55, 60.5, 100]) for (const seed of [1, 19, 42, 0x237dd253]) for (const count of [2, 3, 4, 8]) {
+  for (const tone of [110, 121, 200]) for (const seed of [1, 19, 42, 0x237dd253]) for (const count of [2, 3, 4, 8]) {
     const e = make(count, seed, tone), events = run(e);
     const bells = events.filter(n => n.notes[0].kind === 'bell');
     const basses = events.filter(n => n.notes[0].kind === 'bass');
@@ -114,7 +114,7 @@ test('seeded ensembles remain distinct, sparse, and stable through delayed bass 
       borrowedCount += Number(bass.bass.borrowed);
       const note = bass.notes[0], root = pc(semi(note.freq, tone));
       assert.ok(bass.at - bass.bass.settledSince >= 15 - 1e-8);
-      assert.ok(note.freq >= BASS_FLOOR && note.freq <= 87.31);
+      assert.ok(note.freq >= BASS_FLOOR && note.freq <= 174.62);
       assert.ok(note.volume >= 0.16 && note.volume <= 0.22);
       assert.ok(note.envelope.attack >= 3 && note.envelope.attack <= 4);
       assert.ok(bass.bass.upper.every(n => pc(n.semi) !== root && n.semi > semi(note.freq, tone)));
@@ -131,7 +131,7 @@ test('seeded ensembles remain distinct, sparse, and stable through delayed bass 
       assert.ok(!basses.some(other => other !== bass && other.at > bass.at && other.at < bass.at + Math.max(...bass.notes.map(n => n.duration)) + TAIL));
     }
     const score = e.snapshot(900);
-    assert.equal(score.version, 12);
+    assert.equal(score.version, 13);
     assert.deepEqual(validateScore(JSON.parse(JSON.stringify(score))).events.map(e => e.notes), score.events.map(e => e.notes));
   }
   assert.ok(bassCount > 100);
@@ -147,7 +147,7 @@ test('five-second peaks remain protected after the old halfway boundary', () => 
 });
 
 test('joint harmonic planning leaves room for every player in a quartet', () => {
-  for (const tone of [55, 60.5, 75, 90, 100]) for (let seed = 0; seed < 200; seed++) {
+  for (const tone of [110, 121, 150, 180, 200]) for (let seed = 0; seed < 200; seed++) {
     const e = make(4, seed, tone);
     for (let i = 0; i < 100; i++) e.plan(i / 5);
     assert.equal(new Set(e.events.filter(n => n.notes[0].kind === 'bell').map(n => n.performer)).size, 4, `${tone}/${seed}`);
@@ -179,7 +179,7 @@ test('late joiners wait during a bass bloom and natural endings never cut off th
   assert.ok(endAt >= at + 28 + TAIL);
 });
 
-test('version-12 bass-only scores validate strictly and old bass rendering remains intact', () => {
+test('version-13 bass-only scores validate strictly and old bass rendering remains intact', () => {
   const e = make(3); run(e, 180);
   const score = e.snapshot(180), bass = score.events.find(n => n.notes[0].kind === 'bass');
   assert.ok(bass);
@@ -190,7 +190,7 @@ test('version-12 bass-only scores validate strictly and old bass rendering remai
     assert.deepEqual(validateScore(old).events[0].notes, prior.notes);
   }
   for (const change of [n => n.envelope.attack = 2, n => n.envelope.attack = 4.01,
-    n => n.envelope.decay = 1, n => n.freq = 20, n => n.freq = 88, n => n.production.panEnd = 0.1]) {
+    n => n.envelope.decay = 1, n => n.freq = 20, n => n.freq = 175, n => n.production.panEnd = 0.1]) {
     const bad = structuredClone(score); change(bad.events.find(n => n.notes[0].kind === 'bass').notes[0]);
     assert.throws(() => validateScore(bad), /supported/);
   }

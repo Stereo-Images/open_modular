@@ -91,7 +91,7 @@
     listen($("modularPlay"), "click", async () => {
       if (!ready || joined || joining || replaying) return;
       const tone = Number($("modularTone").value);
-      if (!validTone(tone)) { message("Choose a root from 55 to 100 Hz in 0.5 Hz steps."); return; }
+      if (!validTone(tone)) { message("Choose a root from 110 to 200 Hz in 1 Hz steps."); return; }
       const request = ++revision;
       joining = true;
       startingAudio = true;
@@ -149,7 +149,7 @@
     function connect() {
       if (worker) { worker.port.postMessage({ type: "disconnect" }); worker.port.close(); }
       ready = false;
-      worker = new SharedWorker(new URL("modular-worker.js?v=modular-16", location.href), { name: `open-modular-16-${room}` });
+      worker = new SharedWorker(new URL("modular-worker.js?v=modular-17", location.href), { name: `open-modular-17-${room}` });
       worker.onerror = () => fail("Modular could not connect. Reload this page to try again.");
       worker.port.onmessageerror = () => fail("The ensemble connection failed. Reload to try again.");
       worker.port.onmessage = ({ data }) => {

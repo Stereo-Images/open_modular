@@ -3,14 +3,14 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 12;
+  const VERSION = 13;
   const MAX_MEMBERS = 8;
   const MAX_UPPER_VOICES = 4;
   const MAX_BELL_ATTACKS = 15;
-  const BELL_FLOOR = 55, BELL_CEILING = 207.65;
-  const BASS_FLOOR = 20.6, BASS_CEILING = 87.31;
-  const bassFloor = version => version >= 12 ? BASS_FLOOR : version >= 9 ? 41.2 : version >= 6 ? 65.41 : 87.31;
-  const registerScale = version => version >= 12 ? 0.5 : 1;
+  const BELL_FLOOR = 110, BELL_CEILING = 415.30;
+  const BASS_FLOOR = 41.2, BASS_CEILING = 174.62;
+  const bassFloor = version => version === 12 ? 20.6 : version >= 9 ? BASS_FLOOR : version >= 6 ? 65.41 : 87.31;
+  const registerScale = version => version === 12 ? 0.5 : 1;
   const validTone = (tone, version = VERSION) => {
     const scale = registerScale(version);
     return typeof tone === "number" && Number.isInteger(tone / scale) && tone >= 110 * scale && tone <= 200 * scale;
@@ -193,7 +193,7 @@
 
   class Ensemble {
     constructor({ seed, tone, now }) {
-      if (!validTone(tone)) throw Error("Choose a root from 55 to 100 Hz in 0.5 Hz steps.");
+      if (!validTone(tone)) throw Error("Choose a root from 110 to 200 Hz in 1 Hz steps.");
       this.seed = seed >>> 0;
       this.tone = tone;
       this.rng = random(this.seed);
@@ -333,7 +333,7 @@
     roles() {
       const playing = this.activeUpper();
       return new Map(playing.map((m, i) => [m.id, {
-        center: playing.length === 1 ? 110 : 72.5 * Math.pow(170 / 72.5, i / (playing.length - 1)),
+        center: playing.length === 1 ? 220 : 145 * Math.pow(340 / 145, i / (playing.length - 1)),
         pan: playing.length === 1 ? 0 : -0.5 + i / (playing.length - 1),
         name: playing.length === 1 ? "Solo" : i === 0 ? "Lower voice" : i === playing.length - 1 ? "Upper voice" : "Middle voice"
       }]));
@@ -500,7 +500,7 @@
         const family = families.sort((a, b) => rank(b) - rank(a))[0];
         const movement = this.lastBassSemi === null ? 0 : Math.abs(semi - this.lastBassSemi);
         options.push({ value: { semi, borrowed, family: family.name, tones: family.tones },
-          weight: Math.exp(-movement / 9) * rank(family) * Math.pow(37.5 / freq, 0.7) });
+          weight: Math.exp(-movement / 9) * rank(family) * Math.pow(75 / freq, 0.7) });
       }
       return options;
     }
@@ -521,8 +521,8 @@
       const sounding = [...held, ...this.sounding.filter(n => n.kind === "bell" && prominent(n, at))];
       if (low) sounding.push({ semi: bass.semi });
       const intervals = [0, ...guides];
-      const floor = low ? 20.6 : 41.2, ceiling = low ? 130.8125 : 261.625;
-      const targets = [55, 95, 130, 165, 195].map(freq => low ? freq / 2 : freq);
+      const floor = low ? 41.2 : 82.4, ceiling = low ? 261.625 : 523.25;
+      const targets = [110, 190, 260, 330, 390].map(freq => low ? freq / 2 : freq);
       const pools = intervals.map((interval, index) => {
         const options = [];
         for (let semi = Math.ceil(12 * Math.log2(floor / this.tone)); semi <= 30; semi++) {
@@ -747,7 +747,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();

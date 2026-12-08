@@ -1786,7 +1786,7 @@
       return { time, ending: false, notes: event.notes.map(note => {
         const planned = note.kind === "bell"
           ? planBell(note.freq, time, note.duration, note.volume, note.instability, note.tension, random, spatial,
-              version >= 12 ? 55 : MELODY_FLOOR_HZ)
+              version === 12 ? 55 : MELODY_FLOOR_HZ)
           : { kind: note.kind, freq: note.freq, time, duration: note.duration, volume: note.volume,
               detune: (random() - 0.5) * 8, pan: choosePan(spatial) };
         if (note.kind === "organ") {
