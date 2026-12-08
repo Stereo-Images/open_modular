@@ -1,7 +1,7 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 
-test('octave-down ensemble retains organ air, filtered E0 fundamentals, headroom, and repeatable full tails', async ({ page }) => {
+test('restored ensemble retains organ air, filtered E1 fundamentals, headroom, and repeatable full tails', async ({ page }) => {
   test.setTimeout(180000);
   await page.addInitScript(() => {
     window.highpassProbe = [];
@@ -10,21 +10,21 @@ test('octave-down ensemble retains organ air, filtered E0 fundamentals, headroom
       const node = create.apply(this, args); highpassProbe.push(node); return node;
     };
   });
-  const bass = volume => ({ kind: 'bass', freq: 20.60172230705, duration: 28, volume,
+  const bass = volume => ({ kind: 'bass', freq: 41.2034446141, duration: 28, volume,
     tension: 0, instability: 0, production: { brightness: 0.2, panStart: 0, panEnd: 0 },
     envelope: { shape: 'bass-swell', attack: 4, decay: 24 } });
-  const organ = [0, 4, 11, 14].map((semi, i) => ({ kind: 'organ', freq: 20.60172230705 * 2 ** (semi / 12),
+  const organ = [0, 4, 11, 14].map((semi, i) => ({ kind: 'organ', freq: 41.2034446141 * 2 ** (semi / 12),
     duration: 55, volume: 0.0125, tension: 0, instability: 0,
     production: { brightness: 0.2, panStart: -0.35 + i * 0.7 / 3, panEnd: -0.35 + i * 0.7 / 3 },
     envelope: { shape: 'organ-pad', attack: 10, hold: 18, decay: 27 } }));
-  const score = { format: 'open-modular', version: 12, seed: 42, tone: 60.5, events: [
+  const score = { format: 'open-modular', version: 13, seed: 42, tone: 121, events: [
     // A silent bass isolates the quiet organ's measured rise and held chord.
     { time: 2, performer: 'a', seed: 81, notes: [bass(0), ...organ] },
     { time: 40, performer: 'a', seed: 67, notes: [bass(0.22)] }
   ] };
   for (const time of [44, 56]) for (let i = 0; i < 4; i++) score.events.push({
     time, performer: 'w' + i, seed: 81 + i, notes: [{ kind: 'bell',
-      freq: 20.60172230705 * 2 ** ([28, 31, 35, 38][i] / 12), duration: 30,
+      freq: 41.2034446141 * 2 ** ([28, 31, 35, 38][i] / 12), duration: 30,
       volume: 0.25, tension: 0.12, instability: 0.12,
       production: { brightness: 0.5, panStart: 0, panEnd: 0 },
       envelope: { shape: 'original', attack: 0.01, decay: 29.99 } }]
@@ -41,18 +41,18 @@ test('octave-down ensemble retains organ air, filtered E0 fundamentals, headroom
     return fs.readFile(await (await download).path());
   };
   const before = await render({ ...score, version: 10, tone: 121,
-    events: [{ ...score.events[0], notes: score.events[0].notes.map(n => ({ ...n, freq: n.freq * 2 })) }] });
+    events: [score.events[0]] });
   const wav = await render(), again = await render(), rate = wav.readUInt32LE(24);
   const response = await page.evaluate(() => highpassProbe.filter(n => n.type === 'highpass' && n.frequency.value < 100).map(n => {
     const magnitude = new Float32Array(3), phase = new Float32Array(3);
-    n.getFrequencyResponse(new Float32Array([6, 20.6, 55]), magnitude, phase);
+    n.getFrequencyResponse(new Float32Array([6, 41.2, 110]), magnitude, phase);
     return { cutoff: n.frequency.value, magnitude: [...magnitude] };
   }));
   expect(response.length).toBe(3 + score.events.reduce((sum, e) => sum + e.notes.length, 0));
   expect(response.slice(0, 3).map(n => n.cutoff)).toEqual([12, 60, 40]);
-  for (const filter of response.filter(n => n.cutoff === 12)) {
+  for (const filter of response.filter(n => n.cutoff <= 13)) {
     expect(filter.magnitude[0]).toBeLessThan(0.25); // Subsonic rumble is attenuated.
-    expect(filter.magnitude[1]).toBeGreaterThan(0.94); // E0 survives each dry stage.
+    expect(filter.magnitude[1]).toBeGreaterThan(0.99); // E1 survives each dry stage.
     expect(filter.magnitude[1]).toBeLessThanOrEqual(1);
     expect(filter.magnitude[2]).toBeLessThanOrEqual(1); // No resonant boost.
   }
@@ -177,16 +177,16 @@ test('a fifth player rests while four upper players hold distinct pitches', asyn
     // Audio startup is asynchronous; confirm join order before adding the next
     // window so this test identifies the fifth member, not the fifth click.
     await expect(page.locator('#ensembleStatus')).toHaveText(
-      `${i + 1} ${i === 0 ? 'voice' : 'voices'} · 60.5 Hz`, { timeout: 10000 });
+      `${i + 1} ${i === 0 ? 'voice' : 'voices'} · 121 Hz`, { timeout: 10000 });
     pages.push(page);
   }
   await expect(pages[4].locator('#windowStatus')).toHaveText('Resting. This window will take its turn.');
-  for (const page of pages) await expect(page.locator('#ensembleStatus')).toHaveText('5 voices · 60.5 Hz');
+  for (const page of pages) await expect(page.locator('#ensembleStatus')).toHaveText('5 voices · 121 Hz');
   const pitches = [];
   for (const page of pages.slice(0, 4)) {
     await expect(page.locator('#windowStatus')).toHaveText(/· [\d.]+ Hz$/, { timeout: 12000 });
     const status = await page.locator('#windowStatus').textContent();
-    pitches.push((Math.round(12 * Math.log2(Number(status.match(/([\d.]+) Hz$/)[1]) / 60.5)) % 12 + 12) % 12);
+    pitches.push((Math.round(12 * Math.log2(Number(status.match(/([\d.]+) Hz$/)[1]) / 121)) % 12 + 12) % 12);
   }
   expect(new Set(pitches).size).toBe(4);
 });
