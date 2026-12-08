@@ -1,16 +1,16 @@
 const { test, expect } = require('@playwright/test');
 const fs = require('node:fs/promises');
 
-test('quiet organ, E1 bass, and warm bells render repeatably with spectral tails and overlap headroom', async ({ page }) => {
+test('lower quieter organ, E1 bass, and resonant bells render repeatably with spectral tails and overlap headroom', async ({ page }) => {
   test.setTimeout(120000);
   const bass = volume => ({ kind: 'bass', freq: 41.2034446141, duration: 28, volume,
     tension: 0, instability: 0, production: { brightness: 0.2, panStart: 0, panEnd: 0 },
     envelope: { shape: 'bass-swell', attack: 4, decay: 24 } });
-  const organ = [12, 16, 23, 26].map((semi, i) => ({ kind: 'organ', freq: 41.2034446141 * 2 ** (semi / 12),
-    duration: 55, volume: 0.025, tension: 0, instability: 0,
+  const organ = [0, 4, 11, 14].map((semi, i) => ({ kind: 'organ', freq: 41.2034446141 * 2 ** (semi / 12),
+    duration: 55, volume: 0.0125, tension: 0, instability: 0,
     production: { brightness: 0.2, panStart: -0.35 + i * 0.7 / 3, panEnd: -0.35 + i * 0.7 / 3 },
     envelope: { shape: 'organ-pad', attack: 10, hold: 18, decay: 27 } }));
-  const score = { format: 'open-modular', version: 9, seed: 42, tone: 121, events: [
+  const score = { format: 'open-modular', version: 10, seed: 42, tone: 121, events: [
     // A silent bass isolates the quiet organ's measured rise and held chord.
     { time: 2, performer: 'a', seed: 81, notes: [bass(0), ...organ] },
     { time: 40, performer: 'a', seed: 67, notes: [bass(0.22)] }

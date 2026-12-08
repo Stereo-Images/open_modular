@@ -29,7 +29,7 @@ test('E1-range bass is reachable at every tuning and lower octaves receive a gen
 });
 
 test('recurring organ chords define the selected harmony quietly and leave complete tails between entries', () => {
-  let chords = 0, basses = 0;
+  let chords = 0, basses = 0, lowChords = 0;
   const families = new Set();
   const guides = { maj9: [0, 4, 11, 2], m9: [0, 3, 10, 2], '6/9': [0, 4, 9, 2],
     '9sus4': [0, 5, 10, 2], m11: [0, 3, 10, 5], '13sus4': [0, 5, 10, 9],
@@ -44,20 +44,21 @@ test('recurring organ chords define the selected harmony quietly and leave compl
     for (const event of pads) {
       families.add(event.bass.family);
       const notes = event.notes.slice(1), root = semi(event.notes[0].freq, tone);
+      if (notes.every(n => n.freq <= 261.625)) lowChords++;
       assert.ok(event.at >= priorEnd + TAIL + 20);
       priorEnd = event.at + notes[0].duration;
       assert.deepEqual(notes.map(n => pc(semi(n.freq, tone) - root)), guides[event.bass.family]);
       const total = notes.reduce((v, n) => v + n.volume, 0);
-      assert.ok(total >= 0.08 - 1e-12 && total <= 0.1);
+      assert.ok(total >= 0.04 - 1e-12 && total <= 0.05);
       const upper = event.bass.upper.map(n => n.semi);
       for (const n of notes) {
         assert.equal(n.kind, 'organ');
-        assert.ok(n.freq >= 82.4 && n.freq <= 523.25);
+        assert.ok(n.freq >= 41.2 && n.freq <= 523.25);
         assert.ok(n.duration >= 55 && n.duration <= 75);
         assert.ok(n.envelope.attack >= 8 && n.envelope.attack <= 12);
         assert.ok(n.envelope.hold >= 16 && n.envelope.hold <= 24);
         assert.ok(Math.abs(n.envelope.attack + n.envelope.hold + n.envelope.decay - n.duration) < 1e-9);
-        for (const peer of [...upper, ...notes.map(n => semi(n.freq, tone))]) {
+        for (const peer of [root, ...upper, ...notes.map(n => semi(n.freq, tone))]) {
           const distance = Math.abs(semi(n.freq, tone) - peer);
           if ([1, 11].includes(pc(distance))) assert.ok(distance >= 11, 'no cramped semitone in the organ voicing');
         }
@@ -67,7 +68,26 @@ test('recurring organ chords define the selected harmony quietly and leave compl
     assert.deepEqual(validateScore(score).events.map(e => e.notes), score.events.map(e => e.notes));
   }
   assert.ok(chords > basses * 0.4 && chords < basses * 0.8, 'organ recurs without accompanying every bass entry');
+  assert.ok(lowChords >= chords * 0.75 && lowChords < chords * 0.95, 'most chords occupy the lower register, with occasional higher color');
   assert.ok(families.size >= 4, 'the anchor can describe several chord qualities');
+});
+
+test('lower organ voicings preserve chord identity, event timing, envelopes, and the existing musical sequence', () => {
+  const before = require('./fixtures/modular-v9.json'), after = run(make(), 180).snapshot(180);
+  const withoutOrgan = score => score.events.map(e => ({ ...e, notes: e.notes.filter(n => n.kind !== 'organ') }));
+  assert.deepEqual(withoutOrgan(after), withoutOrgan(before));
+  const oldPads = before.events.filter(e => e.notes.length > 1), newPads = after.events.filter(e => e.notes.length > 1);
+  assert.equal(newPads.length, oldPads.length);
+  for (let i = 0; i < newPads.length; i++) {
+    const a = newPads[i].notes.slice(1), b = oldPads[i].notes.slice(1);
+    const shifts = a.map((n, j) => 12 * Math.log2(n.freq / b[j].freq));
+    assert.ok(shifts.every(shift => Math.abs(shift / 12 - Math.round(shift / 12)) < 1e-9), 'only octaves change');
+    assert.ok(shifts.reduce((sum, shift) => sum + shift, 0) / shifts.length <= -12 + 1e-9,
+      'this ordinary chord moves down an octave on average, with safe individual spacing');
+    assert.deepEqual(a.map((n, j) => ({ ...n, freq: b[j].freq, volume: n.volume * 2 })), b);
+  }
+  assert.deepEqual(validateScore(before).events.map(e => e.notes), before.events.map(e => e.notes));
+  assert.throws(() => validateScore({ ...after, version: 9 }), /supported/, 'the lower register requires a new score version');
 });
 
 test('organ ownership protects its full fade and room, and cancellation removes a future chord lock', () => {
@@ -105,7 +125,7 @@ test('organ scores reject malformed staging, excessive gain, and invalid older-v
   const score = run(make(), 120).snapshot(120);
   const event = score.events.find(e => e.notes.length > 1);
   assert.ok(event);
-  for (const change of [n => n.freq = 82, n => n.volume = 0.026, n => n.duration = 76,
+  for (const change of [n => n.freq = 41, n => n.volume = 0.013, n => n.duration = 76,
     n => n.envelope.attack = 0, n => n.envelope.hold = 25, n => n.envelope.decay = 0]) {
     const bad = structuredClone(score);
     change(bad.events.find(e => e.notes.length > 1).notes[1]);

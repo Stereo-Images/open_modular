@@ -131,7 +131,7 @@ test('seeded ensembles remain distinct, sparse, and stable through delayed bass 
       assert.ok(!basses.some(other => other !== bass && other.at > bass.at && other.at < bass.at + Math.max(...bass.notes.map(n => n.duration)) + TAIL));
     }
     const score = e.snapshot(900);
-    assert.equal(score.version, 9);
+    assert.equal(score.version, 10);
     assert.deepEqual(validateScore(JSON.parse(JSON.stringify(score))).events.map(e => e.notes), score.events.map(e => e.notes));
   }
   assert.ok(bassCount > 100);

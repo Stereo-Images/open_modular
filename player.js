@@ -1676,7 +1676,7 @@
       const random = mulberry32(event.seed);
       const spatial = mulberry32((event.seed ^ 0x57E2E0) >>> 0);
       const timbre = mulberry32((event.seed ^ 0x54494D42) >>> 0);
-      const harmonicBell = timbre() < 0.8;
+      const harmonicBell = timbre() < (version >= 10 ? 0.35 : 0.8);
       const color = mulberry32((event.seed ^ 0x4F524743) >>> 0);
       const organHarmonics = [1, 0.45 + color() * 0.08, 0.24 + color() * 0.08,
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
@@ -1694,13 +1694,15 @@
           planned.panStart = panStart;
           planned.pan = panEnd;
           if (note.kind === "bell") {
-            planned.filterCutoff = Math.min(note.freq * (version >= 9 ? 1.8 + 2.4 * brightness : 2.2 + 3.3 * brightness), 6000);
+            planned.filterCutoff = Math.min(note.freq * (version >= 10 ? 2.1 + 3 * brightness :
+              version >= 9 ? 1.8 + 2.4 * brightness : 2.2 + 3.3 * brightness), 6000);
             for (const voice of planned.voices) {
               const variation = (voice.modIndex - 1 - note.tension * 2) / 3;
-              voice.modIndex = version >= 9 ? 0.25 + 1.2 * brightness + 0.15 * variation : 0.7 + 3.3 * brightness + 0.35 * variation;
+              voice.modIndex = version >= 10 ? 0.5 + 2.2 * brightness + 0.25 * variation :
+                version >= 9 ? 0.25 + 1.2 * brightness + 0.15 * variation : 0.7 + 3.3 * brightness + 0.35 * variation;
               if (version >= 9) {
                 if (harmonicBell) voice.modRatio = Math.round(voice.modRatio);
-                voice.frequency = note.freq + (voice.frequency - note.freq) * 0.35;
+                voice.frequency = note.freq + (voice.frequency - note.freq) * (version >= 10 ? 0.65 : 0.35);
               }
             }
           }

@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 9;
+  const VERSION = 10;
   const MAX_MEMBERS = 8;
   const MAX_UPPER_VOICES = 4;
   const MAX_BELL_ATTACKS = 15;
@@ -193,6 +193,7 @@
       this.rng = random(this.seed);
       this.bassRng = random((this.seed ^ 0xBA550) >>> 0);
       this.organRng = random((this.seed ^ 0x4F524741) >>> 0);
+      this.organRegisterRng = random((this.seed ^ 0x4F524752) >>> 0);
       this.nextOrganAt = now;
       this.organEntries = 0;
       this.rotationRng = random((this.seed ^ 0x524F5441) >>> 0);
@@ -506,21 +507,24 @@
       if (differentRoots.length) choices = differentRoots;
       return choices.length ? choose(choices, this.bassRng) : null;
     }
-    organVoicing(bass, held, at) {
+    organVoicing(bass, held, at, low = false) {
       const guides = { maj9: [4, 11, 2], m9: [3, 10, 2], "6/9": [4, 9, 2],
         "9sus4": [5, 10, 2], m11: [3, 10, 5], "13sus4": [5, 10, 9],
         "13": [4, 10, 9], "maj9#11": [4, 11, 6, 2] }[bass.family];
       const chord = [0, ...bass.tones].map(n => pc(n + bass.semi));
       const sounding = [...held, ...this.sounding.filter(n => n.kind === "bell" && prominent(n, at))];
+      if (low) sounding.push({ semi: bass.semi });
       const intervals = [0, ...guides];
+      const floor = low ? 41.2 : 82.4, ceiling = low ? 261.625 : 523.25;
+      const targets = [110, 190, 260, 330, 390].map(freq => low ? freq / 2 : freq);
       const pools = intervals.map((interval, index) => {
         const options = [];
-        for (let semi = -24; semi <= 30; semi++) {
+        for (let semi = Math.ceil(12 * Math.log2(floor / this.tone)); semi <= 30; semi++) {
           const freq = this.tone * 2 ** (semi / 12);
-          if (freq < 82.4 || freq > 523.25 || semi <= bass.semi ||
+          if (freq < floor || freq > ceiling || (!low && semi <= bass.semi) ||
               (pc(semi - bass.semi) === 6 && semi - bass.semi < 18) || pc(semi) !== pc(bass.semi + interval) ||
               !compatible(semi, sounding, chord)) continue;
-          options.push({ semi, distance: Math.abs(12 * Math.log2(freq / [110, 190, 260, 330, 390][index])) });
+          options.push({ semi, distance: Math.abs(12 * Math.log2(freq / targets[index])) });
         }
         return options.sort((a, b) => a.distance - b.distance || a.semi - b.semi);
       });
@@ -528,6 +532,12 @@
         if (notes.length === intervals.length) return notes;
         for (const option of pools[notes.length]) {
           if (!compatible(option.semi, notes.map(semi => ({ semi })), chord)) continue;
+          // Keep a root below the organ's guide tones and avoid low seconds.
+          // The bass may double that root in another octave; it still defines
+          // the same chord, even when the organ reaches beneath its register.
+          if (low && ((notes.length && option.semi <= notes[0]) || [...notes, bass.semi].some(semi =>
+              option.semi !== semi && Math.abs(option.semi - semi) < 3 &&
+              this.tone * 2 ** (Math.max(option.semi, semi) / 12) < 110))) continue;
           const result = fill([...notes, option.semi]);
           if (result) return result;
         }
@@ -539,10 +549,13 @@
       if (at < this.nextOrganAt) return [];
       const enter = this.organRng();
       if (this.organEntries && enter >= 0.65) return [];
-      const pitches = this.organVoicing(bass, held, at);
-      if (!pitches) return [];
+      const original = this.organVoicing(bass, held, at);
+      if (!original) return [];
+      // A separate stream leaves entry times, envelopes, and musical draws alone.
+      const low = this.organRegisterRng() < 0.85;
+      const pitches = (low && this.organVoicing(bass, held, at, true)) || original;
       const duration = 55 + this.organRng() * 20, attack = 8 + this.organRng() * 4;
-      const hold = 16 + this.organRng() * 8, volume = (0.08 + this.organRng() * 0.02) / pitches.length;
+      const hold = 16 + this.organRng() * 8, volume = (0.04 + this.organRng() * 0.01) / pitches.length;
       this.nextOrganAt = at + duration + TAIL + 20;
       this.organEntries++;
       return pitches.map((semi, index) => ({ kind: "organ", freq: this.tone * 2 ** (semi / 12),
@@ -728,7 +741,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, VERSION].includes(input.version) ||
         !seed(input.seed) || !Number.isInteger(input.tone) || !number(input.tone, 110, 200) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -748,10 +761,10 @@
           : input.version >= 6 ? e.notes.length === 1 && ["bell", "bass"].includes(n?.kind)
           : n?.kind === (j === 0 ? "bell" : "bass");
         if (!n || !kindValid ||
-            !number(n.freq, n.kind === "bell" ? 110 : n.kind === "organ" ? 82.4 : bassFloor(input.version),
+            !number(n.freq, n.kind === "bell" ? 110 : n.kind === "organ" ? (input.version >= 10 ? 41.2 : 82.4) : bassFloor(input.version),
               n.kind === "organ" ? 523.25 : input.version >= 6 && n.kind === "bass" ? 174.62 : 415.30) ||
             !number(n.duration, n.kind === "organ" ? 55 : 5, n.kind === "organ" ? 75 : input.version >= 8 && n.kind === "bell" ? 60 : 40) ||
-            !number(n.volume, 0, n.kind === "organ" ? 0.025 : 0.5) ||
+            !number(n.volume, 0, n.kind === "organ" ? (input.version >= 10 ? 0.0125 : 0.025) : 0.5) ||
             !number(n.tension, 0, 1) || !number(n.instability, 0, 1)) fail();
         const clean = { kind: n.kind, freq: n.freq, duration: n.duration, volume: n.volume,
           tension: n.tension, instability: n.instability };
