@@ -305,6 +305,7 @@
       this.textureLimit = MAX_UPPER_VOICES;
       this.nextTexture = now + 90 + this.textureRng() * 45;
       this.members = new Map();
+      this.exportPlayers = [];
       this.events = [];
       this.sounding = [];
       this.attacks = [];
@@ -358,6 +359,10 @@
         lastHarmony: -1, peerPitches: new Map(), ending: false, endAt: Infinity,
         entryCount: 0, lastStrikeAt: -Infinity
       });
+      this.exportPlayers = [...this.members.values()].map(m => ({ id: m.id, seed: m.seed, length: m.length }));
+    }
+    exportRecipe() {
+      return { seed: this.seed, tone: this.tone, players: this.exportPlayers.map(p => ({ ...p })) };
     }
     leave(id, now) {
       if (this.pendingHandoff?.memberId === id) this.pendingHandoff = null;

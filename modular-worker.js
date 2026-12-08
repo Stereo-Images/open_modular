@@ -1,6 +1,6 @@
 /* One coordinator per named room and origin. No window owns the ensemble. */
 "use strict";
-importScripts("modular-core.js?v=modular-19");
+importScripts("modular-core.js?v=modular-20");
 const { Ensemble, clock } = OpenModular;
 const clients = new Map();
 let ensemble = null, nextId = 0, lastState = 0;
@@ -42,6 +42,7 @@ self.onconnect = ({ ports: [port] }) => {
           break;
         case "disconnect": disconnect(client, now); broadcast(state()); break;
         case "ping": send(client, { type: "pong" }); break;
+        case "performance": send(client, { type: "recipe", request: data.request, recipe: ensemble?.exportRecipe() || null }); break;
         case "score": send(client, { type: "score", request: data.request, score: ensemble?.snapshot(now) || null }); break;
       }
     } catch (error) { send(client, { type: "error", message: error.message }); }

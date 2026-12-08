@@ -36,6 +36,7 @@
       $("exportEnsemble").disabled = !ready || !ensemble.notes || exporting;
       $("replayScore").disabled = !loadedScore || busy;
       $("exportScore").disabled = !loadedScore || exporting;
+      $("saveLoadedScore").disabled = !loadedScore;
       const count = ensemble.members.length;
       $("ensembleStatus").textContent = ready
         ? count ? `${count} ${count === 1 ? "voice" : "voices"} · ${ensemble.tone} Hz` : "Ready for a voice."
@@ -61,13 +62,31 @@
       pending.clear();
       update();
     }
-    function requestScore() {
+    function requestScore(type = "score") {
       return new Promise((resolve, reject) => {
         const request = ++requestId;
         const timer = setTimeout(() => { pending.delete(request); reject(Error("The ensemble did not respond. Try again.")); }, 5000);
         pending.set(request, { resolve, reject, timer });
-        post({ type: "score", request });
+        post({ type, request });
       });
+    }
+    async function generatePerformance() {
+      const recipe = await requestScore("performance");
+      if (!recipe?.players?.length) throw Error("Start at least one player first.");
+      const planner = new Worker("modular-export-worker.js?v=modular-20");
+      try {
+        return await new Promise((resolve, reject) => {
+          planner.onmessage = ({ data }) => {
+            if (data.error) reject(Error(data.error));
+            else {
+              try { loadedScore = validateScore(data.score); $("loadedScoreStatus").textContent = "Generated full performance. Replay or export it again below."; update(); resolve(loadedScore); }
+              catch (error) { reject(error); }
+            }
+          };
+          planner.onerror = () => reject(Error("Performance generation failed."));
+          planner.postMessage(recipe);
+        });
+      } finally { planner.terminate(); }
     }
     function downloadScore(score) {
       const url = URL.createObjectURL(new Blob([JSON.stringify(score)], { type: "application/json" }));
@@ -119,7 +138,8 @@
       try { downloadScore(await requestScore()); $("replayStatus").textContent = "Ensemble score saved."; }
       catch (error) { $("replayStatus").textContent = error.message; }
     });
-    listen($("exportEnsemble"), "click", () => exportWav(requestScore));
+    listen($("exportEnsemble"), "click", () => exportWav(generatePerformance));
+    listen($("saveLoadedScore"), "click", () => { if (loadedScore) downloadScore(loadedScore); });
     listen($("exportScore"), "click", () => exportWav(() => loadedScore));
     listen($("loadScore"), "change", async () => {
       const file = $("loadScore").files[0];
@@ -149,7 +169,7 @@
     function connect() {
       if (worker) { worker.port.postMessage({ type: "disconnect" }); worker.port.close(); }
       ready = false;
-      worker = new SharedWorker(new URL("modular-worker.js?v=modular-19", location.href), { name: `open-modular-19-${room}` });
+      worker = new SharedWorker(new URL("modular-worker.js?v=modular-20", location.href), { name: `open-modular-20-${room}` });
       worker.onerror = () => fail("Modular could not connect. Reload this page to try again.");
       worker.port.onmessageerror = () => fail("The ensemble connection failed. Reload to try again.");
       worker.port.onmessage = ({ data }) => {
@@ -178,6 +198,11 @@
           case "left":
             if (joined || joining) { joined = joining = false; audio.stop(); message(data.reason); update(); }
             break;
+          case "recipe": {
+            const request = pending.get(data.request);
+            if (request) { clearTimeout(request.timer); pending.delete(data.request); request.resolve(data.recipe); }
+            break;
+          }
           case "score": {
             const request = pending.get(data.request);
             if (!request) break;

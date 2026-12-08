@@ -41,13 +41,14 @@
     <details class="revisit modular-scores">
       <summary>Keep a performance</summary>
       <div class="revisit-content">
-        <p class="revisit-help">Save the ensemble’s last 30 minutes of planned notes, including every voice. Saved scores keep each strike’s envelope and full reverb tails; interrupted audio and each window’s room motion may differ.</p>
+        <p class="revisit-help">Save the ensemble’s last 30 minutes of played notes, including every voice. Full performance export generates a fresh complete arrangement for the latest joined group: Short about one minute, Long 10–30 minutes, Infinite 30 minutes, plus full tails. Saved scores keep each strike’s envelope and full reverb tails; interrupted audio and each window’s room motion may differ.</p>
         <button id="saveScore" type="button" class="btn" disabled>Save ensemble score</button>
-        <button id="exportEnsemble" type="button" class="btn" disabled>Export ensemble WAV</button>
+        <button id="exportEnsemble" type="button" class="btn" disabled>Generate full performance WAV</button>
         <label for="loadScore">Load an ensemble score</label>
         <input id="loadScore" type="file" accept=".json,application/json" />
         <p id="loadedScoreStatus" class="revisit-help">A saved score plays all voices in this window.</p>
         <button id="replayScore" type="button" class="btn" disabled>Play loaded score</button>
+        <button id="saveLoadedScore" type="button" class="btn" disabled>Save loaded score</button>
         <button id="exportScore" type="button" class="btn" disabled>Export loaded WAV</button>
         <p id="replayStatus" class="revisit-help" role="status" aria-live="polite"></p>
       </div>
@@ -57,8 +58,8 @@
     <div id="playerStatus" class="sr-only" aria-live="polite"></div>
     <footer id="credits"><div>By Aaron Koppel</div><div>Stereo Images, 2026</div></footer>
   </main>
-  <script src="modular-core.js?v=modular-19"></script>
-  <script src="player.js?v=modular-19"></script>
-  <script src="modular-ui.js?v=modular-19"></script>
+  <script src="modular-core.js?v=modular-20"></script>
+  <script src="player.js?v=modular-20"></script>
+  <script src="modular-ui.js?v=modular-20"></script>
 </body>
 </html>
