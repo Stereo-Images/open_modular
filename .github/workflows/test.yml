@@ -24,7 +24,7 @@ jobs:
           - os: ubuntu-latest
             browsers: firefox
             projects: --project=firefox
-          - os: macos-latest
+          - os: macos-26-intel
             browsers: webkit
             projects: --project=webkit
     runs-on: ${{ matrix.os }}
