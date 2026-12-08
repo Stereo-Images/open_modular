@@ -154,7 +154,8 @@ test('timed voices end on their held pitch without requiring a meeting or adding
   const events = advance(e, 0, 150).events;
   assert.equal(events.filter(n => n.ending).length, 1);
   assert.equal(new Set(events.map(n => n.notes[0].freq)).size, 1);
-  assert.equal(events.at(-1).notes[0].duration, 25);
+  const last = events.at(-1).notes[0];
+  assert.equal(last.duration, last.envelope.shape === 'swell-short' ? 9 : 45);
   assert.equal(e.members.size, 0);
 });
 
@@ -245,7 +246,8 @@ test('prominent overlaps protect other voices while allowing own steps and space
           }
         }
         sounding.push({ semi, until: event.at + note.duration + TAIL, at: event.at,
-          duration: note.duration, kind: note.kind, performer: event.performer, envelope: note.envelope, bassChord: event.bass?.chord });
+          duration: note.duration, kind: note.kind, performer: event.performer, envelope: note.envelope,
+          roomSeconds: 25, bassChord: event.bass?.chord });
       }
       if (event.notes[0].kind === 'bell') previous.set(event.performer, Math.round(12 * Math.log2(event.notes[0].freq / tone)));
       assert.ok(events.filter(n => n.at > event.at - 60 && n.at <= event.at).length <= MAX_ATTACKS);
@@ -381,23 +383,25 @@ test('production spreads strikes, gives bright peers darker answers, and shares 
   assert.deepEqual(first, committed, 'already planned strikes do not move');
 });
 
-test('version-7 envelopes survive saving and version-1/2/3/4/5/6 scores retain their rendering contracts', () => {
+test('version-8 envelopes survive saving and version-1 through version-7 scores retain their rendering contracts', () => {
   const e = make(); join(e, 'a', 81); advance(e, 0, 60);
   const current = e.snapshot(60);
-  assert.equal(current.version, 7);
-  const clean = validateScore(JSON.parse(JSON.stringify(current)));
-  assert.deepEqual(clean.events.map(e => e.notes), current.events.map(e => e.notes));
-  assert.deepEqual(validateScore({ ...structuredClone(current), version: 6 }).events, clean.events);
-  const v5 = structuredClone(current); v5.version = 5;
+  assert.equal(current.version, 8);
+  assert.deepEqual(validateScore(JSON.parse(JSON.stringify(current))).events.map(e => e.notes), current.events.map(e => e.notes));
+  const saved = require('./fixtures/modular-v7.json');
+  const clean = validateScore(saved);
+  assert.deepEqual(clean.events.map(e => e.notes), saved.events.map(e => e.notes));
+  assert.deepEqual(validateScore({ ...structuredClone(saved), version: 6 }).events, clean.events);
+  const v5 = structuredClone(saved); v5.version = 5;
   v5.events.forEach(e => e.notes.forEach(n => { n.envelope = { shape: 'swell-long', attack: 1, decay: n.duration - 1 }; }));
   assert.deepEqual(validateScore(v5).events.map(e => e.notes), v5.events.map(e => e.notes));
   for (const version of [2, 3, 4]) {
-    const legacy = { ...structuredClone(current), version, events: structuredClone(current.events.slice(0, 3)) };
+    const legacy = { ...structuredClone(saved), version, events: structuredClone(saved.events.slice(0, 3)) };
     const expected = structuredClone(clean.events.slice(0, 3));
     expected.forEach(e => e.notes.forEach(n => delete n.envelope));
     assert.deepEqual(validateScore(legacy).events, expected);
   }
-  const old = structuredClone(current); old.version = 1; old.events = old.events.slice(0, 3);
+  const old = structuredClone(saved); old.version = 1; old.events = old.events.slice(0, 3);
   old.events.forEach(e => e.notes.forEach(n => delete n.production));
   const legacy = validateScore(old);
   assert.equal(legacy.version, 1);
@@ -476,12 +480,16 @@ test('a contrasting bass stays below every held upper pitch and never doubles it
   }
 });
 
-test('faster voices use shorter decays and lower levels, while saved events retain their values', () => {
+test('faster voices retain long decays at lower levels without stretching strike spacing', () => {
   const slow = make(), fast = make(); join(slow, 'a', 81); join(fast, 'a', 81);
   slow.members.get('a').period = 15; fast.members.get('a').period = 3;
   const a = slow.makeEvent(slow.members.get('a'), 3).notes[0];
   const b = fast.makeEvent(fast.members.get('a'), 3).notes[0];
-  assert.ok(a.duration >= 18 && b.duration === 9);
+  assert.equal(a.duration, b.duration);
+  assert.equal(a.envelope.shape, b.envelope.shape);
+  assert.ok(a.envelope.shape === 'swell-short' ? a.duration === 9 : a.duration >= 30 && a.duration <= 60);
+  assert.equal(slow.members.get('a').nextStrikeAt, fast.members.get('a').nextStrikeAt);
+  assert.ok(slow.members.get('a').nextStrikeAt < 20);
   assert.ok(b.volume < a.volume);
 });
 
