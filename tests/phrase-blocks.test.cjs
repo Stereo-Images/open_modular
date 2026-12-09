@@ -79,3 +79,9 @@ test('format-18 planner and recorded notes remain unchanged',()=>{
  assert.equal(crypto.createHash('sha256').update(JSON.stringify(e.events)).digest('hex'),'ff62ee410b3c8024bfcde6285f01bc0588bb9ab92faa1857feed11ec845fb863');
  const old=require('./fixtures/modular-v18.json');assert.deepEqual(core.validateScore(old),old);assert.equal(e.snapshot(300).version,18);
 });
+test('a late longer-running window resumes phrases after a closing passage has begun',()=>{
+ const e=make(42,4,121,'short');run(e,85);assert.equal(e.closing,true);
+ e.join('late',{seed:9,length:'long',now:85});for(let i=425;i<900;i++)e.plan(i/5);
+ assert.equal(e.closing,false);assert.ok(e.events.some(x=>x.at>100&&x.role==='departure'));
+ core.validateScore(e.snapshot(180));
+});

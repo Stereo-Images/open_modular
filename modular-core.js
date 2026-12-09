@@ -1505,6 +1505,9 @@
         if (this.stageIndex >= this.phrase.length) this.beginPhrase(at);
       }
       const deadline = Math.max(...available.map(m => m.deadline));
+      if (this.closing && deadline - at > 14) {
+        this.closing = false; this.beginPhrase(at); change = true;
+      }
       if (!this.closing && deadline - at <= 14) {
         this.closing = true; this.stageIndex = 0; this.stageBlocks = 0; change = true;
         this.phrase = [{ name: "I6/9", bass: 0, top: this.motif[0], role: "arrival", blocks: Infinity }];
