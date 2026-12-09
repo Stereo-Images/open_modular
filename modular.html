@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Open Modular — Player</title>
-  <meta name="description" content="Slow bell strikes and swells. Up to four distinct voices, richer bass harmonies, and passages that expand and thin." />
+  <meta name="description" content="Synchronized bell chords lasting one to seven seconds, with changing FM textures and distinct stereo voices." />
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="style.css?v=modular-9" />
 </head>
@@ -12,11 +12,11 @@
   <main class="shell" aria-labelledby="modularTitle">
     <h1 id="modularTitle" class="title-style">Open</h1>
     <p class="modular-subtitle">Modular</p>
-    <p class="modular-intro">Distinct voices share a changing harmony.<br />Fading bells make room for new ones.</p>
+    <p class="modular-intro">Bell chords arrive together.<br />Their textures move within the harmony.</p>
     <section aria-label="Ensemble controls" class="modular-controls">
       <div class="modular-settings">
         <div class="form-group">
-          <label for="modularLength">Length</label>
+          <label for="modularLength">Performance length</label>
           <select id="modularLength">
             <option value="short">Short</option>
             <option value="long">Long</option>
@@ -26,7 +26,7 @@
         <div class="form-group">
           <label for="modularTone">Root tone</label>
           <input id="modularTone" class="modular-tone" type="number" min="110" max="200" step="1" value="121" aria-describedby="modularRootHelp" />
-          <p id="modularRootHelp" class="revisit-help">Hz · The first voice sets the ensemble’s root.</p>
+          <p id="modularRootHelp" class="revisit-help">Hz · The window where you press Play sets the root.</p>
         </div>
       </div>
       <div class="modular-actions">
@@ -35,13 +35,14 @@
       </div>
       <button id="addWindow" class="btn" type="button" disabled>Add a window</button>
       <p id="ensembleStatus" class="revisit-help" role="status" aria-live="polite">Connecting…</p>
-      <p id="windowStatus" class="revisit-help" role="status" aria-live="polite">Press Play in each window to join.</p>
+      <p id="windowStatus" class="revisit-help" role="status" aria-live="polite">Open your players, then press Play once to start them together.</p>
+      <p id="audioHostStatus" class="revisit-help">One Play starts all open players in this room.</p>
       <a id="popupFallback" class="modular-link" target="_blank" rel="noopener" hidden>Open another window</a>
     </section>
     <details class="revisit modular-scores">
       <summary>Keep a performance</summary>
       <div class="revisit-content">
-        <p class="revisit-help">Save the ensemble’s last 30 minutes of played notes, including every voice. Full performance export generates a fresh complete arrangement for the latest joined group: Short about one minute, Long 10–30 minutes, Infinite 30 minutes, plus full tails. Saved scores keep each strike’s envelope and full reverb tails; interrupted audio and each window’s room motion may differ.</p>
+        <p class="revisit-help">Save the ensemble’s last 30 minutes of played notes, including every voice. Full performance export generates a fresh complete arrangement for the latest joined group: Short about 90 seconds, Long 10–30 minutes, Infinite about 30 minutes including full tails. Saved scores keep every voice, FM envelope, stereo position, and full reverb tail.</p>
         <button id="saveScore" type="button" class="btn" disabled>Save ensemble score</button>
         <button id="exportEnsemble" type="button" class="btn" disabled>Generate full performance WAV</button>
         <label for="loadScore">Load an ensemble score</label>
@@ -53,13 +54,13 @@
         <p id="replayStatus" class="revisit-help" role="status" aria-live="polite"></p>
       </div>
     </details>
-    <p class="modular-help revisit-help">Use the same desktop browser and website for every window. Up to eight players take turns, with up to four bell voices, automatic bass, and quiet organ chords.</p>
+    <p class="modular-help revisit-help">Use the same desktop browser and website for every window. Up to eight players take turns in chords of up to four bells, with bass and occasional quiet organ. Each chord lasts 1–7 seconds. Stop ends the whole ensemble.</p>
     <nav class="modular-nav" aria-label="Player navigation"><a id="openPage" href="index.html">Open page</a></nav>
     <div id="playerStatus" class="sr-only" aria-live="polite"></div>
     <footer id="credits"><div>By Aaron Koppel</div><div>Stereo Images, 2026</div></footer>
   </main>
-  <script src="modular-core.js?v=modular-24"></script>
-  <script src="player.js?v=modular-24"></script>
-  <script src="modular-ui.js?v=modular-24"></script>
+  <script src="modular-core.js?v=modular-25"></script>
+  <script src="player.js?v=modular-25"></script>
+  <script src="modular-ui.js?v=modular-25"></script>
 </body>
 </html>

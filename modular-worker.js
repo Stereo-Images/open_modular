@@ -1,44 +1,59 @@
-/* One coordinator per named room and origin. No window owns the ensemble. */
+/* A shared conductor, with one explicitly started audio host for every voice. */
 "use strict";
-importScripts("modular-core.js?v=modular-24");
-const { Ensemble, clock } = OpenModular;
+importScripts("modular-core.js?v=modular-25");
+const { BlockEnsemble, clock } = OpenModular;
 const clients = new Map();
-let ensemble = null, nextId = 0, lastState = 0;
+let ensemble = null, host = null, nextId = 0, lastState = 0;
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
-function send(client, data) {
-  try { client.port.postMessage(data); } catch { disconnect(client, clock()); }
-}
+function send(client, data) { try { client.port.postMessage(data); } catch { disconnect(client, clock()); } }
 function broadcast(data) { for (const client of clients.values()) send(client, data); }
 function state() {
-  return { type: "state", ...(ensemble?.state() || { members: [], tone: null, seed: null }),
+  return { type: "state", ...(ensemble?.state() || { members: [], tone: null, seed: null }), audioHost: host,
+    available: [...clients.values()].filter(c => c.config?.available !== false && c.config).length,
     notes: ensemble?.events.filter(e => e.at <= clock()).length || 0 };
 }
+function stopGroup(reason = "Ensemble stopped.") {
+  for (const id of ensemble?.members.keys() || []) ensemble.leave(id, clock());
+  host = null;
+  broadcast({ type: "groupStopped", reason }); broadcast(state());
+}
 function disconnect(client, now) {
-  ensemble?.leave(client.id, now);
-  clients.delete(client.id);
-  client.port.close();
+  clients.delete(client.id); client.port.close();
+  if (client.id === host) stopGroup("The audio window closed. Press Play to start a new ensemble.");
+  else ensemble?.leave(client.id, now);
 }
 self.onconnect = ({ ports: [port] }) => {
-  const client = { id: `w${++nextId}`, port, seen: clock() };
+  const client = { id: `w${++nextId}`, port, seen: clock(), config: null };
   clients.set(client.id, client);
   port.onmessage = ({ data }) => {
     if (!data || typeof data.type !== "string") return;
-    const now = clock();
-    client.seen = now;
+    const now = clock(); client.seen = now;
     try {
       switch (data.type) {
-        case "join": {
+        case "configure": {
           if (!["short", "long", "infinite"].includes(data.length)) throw Error("Choose a valid length.");
-          if (!ensemble || !ensemble.members.size) ensemble = new Ensemble({ seed: newSeed(), tone: data.tone, now });
-          ensemble.join(client.id, { seed: newSeed(), length: data.length, now });
-          send(client, { type: "joined", id: client.id, ...ensemble.state() });
-          broadcast(state());
-          break;
+          client.config = { length: data.length, available: data.available !== false };
+          if (host && !ensemble.members.has(client.id) && client.config.available && data.join === true) {
+            ensemble.join(client.id, { seed: newSeed(), length: data.length, now });
+            send(client, { type: "groupStarted", audioHost: host, ...ensemble.state() });
+          }
+          broadcast(state()); break;
         }
+        case "play": {
+          if (host) { send(client, { type: "error", message: "The ensemble is already playing." }); break; }
+          const players = [...clients.values()].filter(c => c.config?.available);
+          if (!players.some(c => c === client)) throw Error("This player is not ready.");
+          if (players.length > OpenModular.MAX_MEMBERS) throw Error("Open at most eight player windows in this room.");
+          ensemble = new BlockEnsemble({ seed: data.seed >>> 0, tone: data.tone, now });
+          host = client.id;
+          for (const player of players) ensemble.join(player.id, { seed: newSeed(), length: player.config.length, now });
+          broadcast({ type: "groupStarted", audioHost: host, ...ensemble.state() });
+          broadcast(state()); break;
+        }
+        case "stop": stopGroup(); break;
         case "leave":
-          ensemble?.leave(client.id, now);
-          send(client, { type: "left", reason: "Stopped" });
-          broadcast(state());
+          if (client.id === host) stopGroup("The audio window stopped. Press Play to start again.");
+          else { ensemble?.leave(client.id, now); send(client, { type: "left", reason: "Stopped" }); broadcast(state()); }
           break;
         case "disconnect": disconnect(client, now); broadcast(state()); break;
         case "ping": send(client, { type: "pong" }); break;
@@ -48,26 +63,26 @@ self.onconnect = ({ ports: [port] }) => {
     } catch (error) { send(client, { type: "error", message: error.message }); }
   };
   port.onmessageerror = () => disconnect(client, clock());
-  port.start();
-  send(client, { type: "ready", id: client.id });
-  send(client, state());
+  port.start(); send(client, { type: "ready", id: client.id }); send(client, state());
 };
 setInterval(() => {
   const now = clock();
   for (const client of clients.values()) {
-    if (ensemble?.members.has(client.id) && now - client.seen > 8) {
-      ensemble.leave(client.id, now);
-      send(client, { type: "left", reason: "Connection paused. Press Play to rejoin." });
+    if ((ensemble?.members.has(client.id) || host === client.id) && now - client.seen > 8) {
+      if (host === client.id) stopGroup("The audio window paused. Press Play to start again.");
+      else { ensemble.leave(client.id, now); send(client, { type: "left", reason: "Connection paused. Reopen this window to rejoin." }); }
     }
     if (now - client.seen > 90) disconnect(client, now);
   }
-  if (ensemble) {
+  if (ensemble && host) {
     const { events, ended } = ensemble.plan(now);
     for (const event of events) broadcast({ type: "event", event });
+    if (events.length) broadcast({ type: "events", events });
     for (const id of ended) {
       const client = clients.get(id);
       if (client) send(client, { type: "left", reason: "Finished" });
     }
+    if (!ensemble.members.size) stopGroup("Finished. The complete room tail has played.");
   }
   if (now - lastState >= 1) { lastState = now; broadcast(state()); }
 }, 100);

@@ -1913,3 +1913,31 @@ test('persistent bell profiles have distinct stable spectra and identical live/e
   live.sandbox.OpenModularAudio.stop();live.advance(0.2);
  }
 });
+
+test('chord attacks, ongoing FM motion, pan, bass and organ share exact live/export automation',async()=>{
+ const core=require('../modular-core');
+ const e=new core.BlockEnsemble({seed:42,tone:121,now:0});
+ for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'infinite',now:0});
+ for(let tick=0;tick<400;tick++)e.plan(tick/5);
+ const pick=e.events.find(x=>x.notes.some(n=>n.kind==='organ'));
+ assert.ok(pick);
+ const batch=e.events.filter(x=>x.at===pick.at);
+ const score=core.validateScore({format:'open-modular',version:18,seed:42,tone:121,
+  events:batch.map(({at,...x})=>({...x,time:0}))});
+ const live=modularAudioHarness(),offline=modularAudioHarness();
+ await live.sandbox.OpenModularAudio.start(42,18);
+ assert.ok(live.sandbox.OpenModularAudio.scheduleBatch(score.events.map(e=>({...e,at:2.5}))));
+ const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
+ assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
+ for(const event of score.events.filter(e=>e.notes[0].kind==='bell')){
+  const n=event.notes[0];
+  assert.ok(ctx.nodes.some(x=>x.kind==='panner'&&x.pan.events.some(p=>p[1]===n.production.panStart)));
+  const starts=ctx.nodes.filter(x=>x.kind==='oscillator'&&Math.abs(x.frequency.value-n.freq)<1);
+  assert.ok(starts.every(x=>x.startTime===0&&x.stopTime===n.duration));
+ }
+ const modGains=ctx.nodes.filter(n=>n.kind==='gain'&&n.connections.some(to=>ctx.nodes.some(o=>o.kind==='oscillator'&&to===o.frequency)));
+ assert.ok(modGains.some(n=>n.gain.events.length===4&&n.gain.events.at(-1)[2]===pick.notes[0].duration));
+ assert.ok(ctx.length/44100>=pick.notes[0].duration+25);
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ live.sandbox.OpenModularAudio.stop();live.advance(0.2);
+});

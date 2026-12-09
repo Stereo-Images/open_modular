@@ -24,7 +24,7 @@
     }
     const message = text => { $("windowStatus").textContent = text; };
     function update() {
-      const busy = joined || joining || replaying;
+      const busy = joined || joining || replaying || Boolean(ensemble.audioHost);
       $("modularPlay").disabled = !ready || busy;
       $("modularStop").disabled = !busy;
       $("modularPlay").setAttribute("aria-pressed", String(joined || joining));
@@ -44,14 +44,19 @@
       const me = ensemble.members.find(member => member.id === id);
       if (joined && me) message(me.ending ? "Your final note is ringing out." : me.role === "Resting"
         ? "Resting. This window will take its turn." :
-        `${me.role} · ${me.bpm.toFixed(1)} BPM · ${ensemble.harmony}${me.frequency ? ` · ${me.frequency.toFixed(1)} Hz` : ""}`);
+        `${me.role} · ${ensemble.blockDuration} s chord · ${ensemble.harmony}${me.frequency ? ` · ${me.frequency.toFixed(1)} Hz` : ""}`);
+      $("audioHostStatus").textContent = ensemble.audioHost === id
+        ? "This window plays the whole ensemble. Keep it open."
+        : ensemble.audioHost ? "Sound plays from the window where you pressed Play." : "One Play starts all open players in this room.";
     }
     function post(data) { if (worker && !disposed) worker.port.postMessage(data); }
-    function stop(text = "Stopped. Other voices continue.") {
+    function configure(join = false) { post({ type: "configure", length: $("modularLength").value, available: !replaying, join }); }
+    function stop(text = "Stopped.") {
       revision++;
-      if (joined || joining) post({ type: "leave" });
+      if (joined || joining || ensemble.audioHost === id) post({ type: "leave" });
       joined = joining = replaying = startingAudio = false;
       audio?.stop();
+      if (ready) configure();
       message(text);
       update();
     }
@@ -73,7 +78,7 @@
     async function generatePerformance() {
       const recipe = await requestScore("performance");
       if (!recipe?.players?.length) throw Error("Start at least one player first.");
-      const planner = new Worker("modular-export-worker.js?v=modular-24");
+      const planner = new Worker("modular-export-worker.js?v=modular-25");
       try {
         return await new Promise((resolve, reject) => {
           planner.onmessage = ({ data }) => {
@@ -108,21 +113,24 @@
       finally { exporting = false; if (!disposed) update(); }
     }
     listen($("modularPlay"), "click", async () => {
-      if (!ready || joined || joining || replaying) return;
+      if (!ready || joined || joining || replaying || ensemble.audioHost) return;
       const tone = Number($("modularTone").value);
       if (!validTone(tone)) { message("Choose a root from 110 to 200 Hz in 1 Hz steps."); return; }
       const request = ++revision;
       joining = true;
       startingAudio = true;
-      message("Joining…");
+      message("Starting the ensemble…");
       update();
       try {
-        if (!await audio.start(crypto.getRandomValues(new Uint32Array(1))[0]) || request !== revision) return;
-        post({ type: "join", tone, length: $("modularLength").value });
+        const seed = crypto.getRandomValues(new Uint32Array(1))[0];
+        if (!await audio.start(seed) || request !== revision) return;
+        configure();
+        post({ type: "play", tone, seed });
       } catch (error) { if (request === revision) stop(error.message); }
       finally { if (request === revision) startingAudio = false; }
     });
-    listen($("modularStop"), "click", () => stop());
+    listen($("modularStop"), "click", () => { if (!replaying) post({ type: "stop" }); stop(); });
+    listen($("modularLength"), "change", () => configure());
     listen($("addWindow"), "click", () => {
       const url = new URL("modular.html", location.href);
       url.searchParams.set("room", room);
@@ -131,7 +139,7 @@
       else {
         $("popupFallback").href = url.href;
         $("popupFallback").hidden = false;
-        message("The pop-up was blocked. Use the link below, then press Play there.");
+        message("The pop-up was blocked. Use the link below to add a voice.");
       }
     });
     listen($("saveScore"), "click", async () => {
@@ -159,6 +167,7 @@
       if (!loadedScore || joined || joining || replaying) return;
       const request = ++revision;
       replaying = true;
+      configure();
       startingAudio = true;
       update();
       try {
@@ -169,34 +178,40 @@
     function connect() {
       if (worker) { worker.port.postMessage({ type: "disconnect" }); worker.port.close(); }
       ready = false;
-      worker = new SharedWorker(new URL("modular-worker.js?v=modular-24", location.href), { name: `open-modular-24-${room}` });
+      worker = new SharedWorker(new URL("modular-worker.js?v=modular-25", location.href), { name: `open-modular-25-${room}` });
       worker.onerror = () => fail("Modular could not connect. Reload this page to try again.");
       worker.port.onmessageerror = () => fail("The ensemble connection failed. Reload to try again.");
       worker.port.onmessage = ({ data }) => {
         if (disposed) return;
         lastReply = clock();
         switch (data.type) {
-          case "ready": id = data.id; ready = true; update(); break;
+          case "ready": id = data.id; ready = true; configure(true); update(); break;
           case "state":
             ensemble = data;
             if (data.members.length && !replaying) $("modularTone").value = data.tone;
-            if (joined && !data.members.some(m => m.id === id)) stop("This voice has left. Press Play to rejoin.");
+            if (joined && !data.members.some(m => m.id === id)) joined = false;
             update();
             break;
-          case "joined":
-            if (!joining) { post({ type: "leave" }); break; }
+          case "groupStarted":
             joining = false;
-            joined = true;
+            joined = data.members.some(m => m.id === id);
             ensemble = { ...ensemble, ...data };
             $("modularTone").value = data.tone;
             update();
             break;
-          case "event":
-            if (joined && data.event.performer === id && !audio.schedule(data.event))
-              stop(audio.state().running ? "This window fell behind. Press Play to rejoin." : "Audio paused. Press Play to rejoin.");
+          case "events":
+            if (ensemble.audioHost === id && !audio.scheduleBatch(data.events))
+              stop(audio.state().running ? "This window fell behind. Press Play to restart." : "Audio paused. Press Play to restart.");
+            break;
+          case "groupStopped":
+            revision++;
+            joined = joining = startingAudio = false;
+            ensemble.audioHost = null;
+            if (!replaying) { audio.stop(); message(data.reason); }
+            update();
             break;
           case "left":
-            if (joined || joining) { joined = joining = false; audio.stop(); message(data.reason); update(); }
+            if (joined || joining) { joined = joining = false; message(data.reason); update(); }
             break;
           case "recipe": {
             const request = pending.get(data.request);
@@ -233,8 +248,8 @@
         fail("Connection paused. Reconnecting…");
         try { connect(); } catch { message("Reload this window to reconnect."); }
       }
-      if (!startingAudio && (joined || replaying) && !audio.state().running) stop("Audio paused. Press Play to rejoin.");
-      if (!startingAudio && replaying && !audio.state().playing) { replaying = false; message("Loaded score finished."); update(); }
+      if (!startingAudio && (ensemble.audioHost === id || replaying) && !audio.state().running) stop("Audio paused. Press Play to restart.");
+      if (!startingAudio && replaying && !audio.state().playing) { replaying = false; configure(); message("Loaded score finished."); update(); }
     }, 1000);
     function dispose() {
       if (disposed) return;
