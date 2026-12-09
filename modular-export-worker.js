@@ -1,6 +1,6 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-20");
+importScripts("modular-core.js?v=modular-21");
 self.onmessage = ({ data }) => {
   try {
     const ensemble = new OpenModular.Ensemble({ seed: data.seed, tone: data.tone, now: 0 });

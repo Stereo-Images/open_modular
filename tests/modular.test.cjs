@@ -83,7 +83,7 @@ test('prominent overlaps protect other voices while allowing own steps and space
             const bassChord = note.kind !== 'bell' ? event.bass.chord : old.bassChord;
             const extendedBass = bassChord?.includes((semi % 12 + 12) % 12) && bassChord.includes((old.semi % 12 + 12) % 12) &&
               (interval === 6 ? Math.abs(semi - old.semi) >= (note.kind === 'bass' || old.kind === 'bass' ? 18 : 6) : Math.abs(semi - old.semi) >= 11);
-            assert.ok(quiet || ownStep || chordColor || spacedSeventh || borrowedSeventh || extendedBass, `unprepared prominent clash ${tone}/${seed} at ${event.at}`);
+            assert.ok(quiet || ownStep || chordColor || spacedSeventh || borrowedSeventh || extendedBass, `unprepared prominent clash ${tone}/${seed} at ${event.at}: ${JSON.stringify({semi,oldSemi:old.semi,kind:note.kind,oldKind:old.kind,motion:event.motion,chord,age,previous:previous.get(event.performer)})}`);
           }
         }
         sounding.push({ semi, until: event.at + note.duration + TAIL, at: event.at,
@@ -290,7 +290,8 @@ test('major sevenths and dominant tritones are intentional colors, with no adjac
   assert.ok(overlapWeight(11, old(0), 1, m, null, [0, 4, 7, 11]) > 0);
   assert.equal(overlapWeight(12, old(11), 1, m, null, [0, 4, 7, 11]), 0);
   assert.ok(overlapWeight(24, old(11), 1, m, null, [0, 4, 7, 11]) > 0);
-  assert.ok(overlapWeight(11, old(5), 1, m, null, [7, 11, 2, 5]) > 0);
+  assert.equal(overlapWeight(11, old(5), 1, m, null, [7, 11, 2, 5]), 0);
+  assert.ok(overlapWeight(23, old(5), 1, m, null, [7, 11, 2, 5]) > 0);
   assert.equal(overlapWeight(6, old(0), 1, m, null, [0, 4, 7, 11]), 0);
   assert.equal(overlapWeight(11, old(0), 1, m, null, [0, 4, 7]), 0);
 });

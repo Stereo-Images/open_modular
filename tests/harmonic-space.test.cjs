@@ -94,7 +94,7 @@ test('borrowed flat-six roots occur occasionally only under an open fifth with a
 
 test('seeded ensembles remain distinct, sparse, and stable through delayed bass blooms and full tails', () => {
   let bassCount = 0, borrowedCount = 0;
-  for (const tone of [110, 121, 200]) for (const seed of [1, 19, 42, 66, 0x237dd253]) for (const count of [2, 3, 4, 8]) {
+  for (const tone of [110, 121, 200]) for (const seed of [1, 19, 30, 42, 66, 0x237dd253]) for (const count of [2, 3, 4, 8]) {
     const e = make(count, seed, tone), events = run(e);
     const bells = events.filter(n => n.notes[0].kind === 'bell');
     const basses = events.filter(n => n.notes[0].kind === 'bass');

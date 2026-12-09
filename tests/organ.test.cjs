@@ -50,7 +50,10 @@ test('recurring organ chords define the selected harmony quietly and leave compl
       if (notes.every(n => n.freq <= 261.625)) lowChords++;
       assert.ok(event.at >= priorEnd + TAIL + 20);
       priorEnd = event.at + notes[0].duration;
-      assert.deepEqual(notes.map(n => pc(semi(n.freq, tone) - root)), guides[event.bass.family]);
+      const intervals = notes.map(n => pc(semi(n.freq, tone) - root));
+      assert.deepEqual(intervals.slice(0, 3), guides[event.bass.family].slice(0, 3));
+      assert.equal(new Set(intervals).size, intervals.length);
+      assert.ok(intervals.every(n => n === 0 || event.bass.chord.includes(pc(n + root))));
       const total = notes.reduce((v, n) => v + n.volume, 0);
       assert.ok(total >= 0.04 - 1e-12 && total <= 0.05);
       const upper = event.bass.upper.map(n => n.semi);
