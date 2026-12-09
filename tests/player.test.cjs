@@ -1887,3 +1887,29 @@ test('clear bell color matches live and export, and new exports trim only final 
   assert.equal(channels[1][40*44100],Math.fround(0.0002),'the source render remains untouched');
   live.sandbox.OpenModularAudio.stop();live.advance(0.2);
 });
+
+test('persistent bell profiles have distinct stable spectra and identical live/export plans',async()=>{
+ const {BELL_PROFILES}=require('../modular-core');
+ for(let profile=0;profile<BELL_PROFILES.length;profile++){
+  const live=modularAudioHarness(),offline=modularAudioHarness();
+  const score={format:'open-modular',version:17,seed:42,tone:121,events:[81,95,112].map((seed,i)=>({
+   time:i*8,seed,performer:'a',notes:[{kind:'bell',freq:200+i*20,duration:30,volume:0.2,tension:0.12,instability:0.12,
+    production:{brightness:0.5,panStart:0,panEnd:0,bellProfile:profile},
+    envelope:{shape:'original',attack:0.01,decay:29.99,curve:'continuous'}}]
+  }))};
+  await live.sandbox.OpenModularAudio.start(42,17);
+  for(const e of score.events){
+   const before=live.contexts[0].nodes.length;
+   assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:2.5}));
+   const nodes=live.contexts[0].nodes.slice(before);
+   const mods=nodes.filter(n=>n.kind==='oscillator'&&n.frequency.value===e.notes[0].freq*BELL_PROFILES[profile].ratio);
+   assert.equal(mods.length,2);
+  }
+  // Schedule the same simultaneous test strikes into the export path.
+  const simultaneous={...score,events:score.events.map(e=>({...e,time:0}))};
+  const pending=offline.sandbox.OpenModularAudio.export(simultaneous),ctx=offline.contexts[0];
+  assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
+  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+  live.sandbox.OpenModularAudio.stop();live.advance(0.2);
+ }
+});

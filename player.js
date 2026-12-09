@@ -1847,6 +1847,18 @@
                 voice.frequency = note.freq + (voice.frequency - note.freq) * (version >= 10 ? 0.65 : 0.35);
               }
             }
+            if (version >= 17 && Number.isInteger(note.production.bellProfile)) {
+              const profile = window.OpenModular.BELL_PROFILES[note.production.bellProfile];
+              const variation = mulberry32((event.seed ^ 0x42454C4C) >>> 0);
+              const shade = 0.96 + variation() * 0.08;
+              planned.filterCutoff = Math.min(6000, note.freq * profile.cutoff * (clearBell ? 1.2 : 1));
+              planned.voices = [profile.balance, 1 - profile.balance].map((amp, i) => ({
+                amp, modRatio: profile.ratio,
+                modIndex: profile.index * shade * (clearBell ? 0.85 : 1) * (0.95 + brightness * 0.1),
+                frequency: note.freq * 2 ** ((i ? 1 : -1) * profile.spread * (0.96 + variation() * 0.08) / 1200)
+              }));
+              planned.totalAmp = 1;
+            }
           }
         }
         return planned;

@@ -80,7 +80,7 @@ test('foreground reservations account for future peaks and never admit a fourth 
           event.at - old.at >= 2 - 1e-9 && event.at - old.at <= 4 + 1e-9));
       }
     }
-    assert.equal(validateScore(e.snapshot(600)).version, 16);
+    assert.equal(validateScore(e.snapshot(600)).version, 17);
   }
   assert.ok(entries > 1000 && responses > 10);
 });
@@ -113,7 +113,7 @@ test('single-voice slides move by a step, register rotations by an octave, and s
       previous.set(event.performer, pitch);
     }
   }
-  assert.ok(slides > 100 && rotations > 100 && resolutions > 5);
+  assert.ok(slides > 100 && rotations > 100 && resolutions > 5, JSON.stringify({slides,rotations,resolutions}));
 });
 
 test('bass reframings preserve held pitches through the peak and freeze, while compatible later movement remains possible', () => {

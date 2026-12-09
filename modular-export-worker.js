@@ -1,6 +1,6 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-23");
+importScripts("modular-core.js?v=modular-24");
 self.onmessage = ({ data }) => {
   try {
     // Leave a minute inside the score limit for staggered closing entries.

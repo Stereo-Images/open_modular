@@ -374,12 +374,12 @@ test('three envelope shapes render reproducibly across reload with slow onsets a
   expect(await page.evaluate(() => modularProbe.errors)).toEqual([]);
 });
 
-test('clear upper bells export with preserved sound and a quiet trimmed endpoint', async ({page}) => {
+for (const version of [16,17]) test(`clear upper bells export with preserved sound and a quiet trimmed endpoint v${version}`, async ({page}) => {
   test.setTimeout(90000);
   await open(page,'clear-export');
-  const score={format:'open-modular',version:16,seed:42,tone:121,events:[{time:0,seed:81,performer:'a',notes:[{
+  const score={format:'open-modular',version,seed:42,tone:121,events:[{time:0,seed:81,performer:'a',notes:[{
     kind:'bell',freq:300,duration:30,volume:0.2,tension:0.12,instability:0.04,
-    production:{brightness:0.65,panStart:0,panEnd:0,clearBell:true},
+    production:{brightness:0.65,panStart:0,panEnd:0,clearBell:true,bellProfile:version>=17?3:undefined},
     envelope:{shape:'original',attack:0.01,decay:29.99,curve:'continuous'}
   }]}]};
   const download=page.waitForEvent('download');

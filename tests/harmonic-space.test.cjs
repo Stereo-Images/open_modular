@@ -50,15 +50,15 @@ test('extended upper voicings admit full ninths and several contrasting bass int
 test('full quartets alternate with sustained thinner passages after outgoing tails finish', () => {
   const limits = new Set();
   let completeNinths = 0;
-  for (const count of [4, 8]) for (const seed of [0, 1, 2, 3, 4]) {
+  for (const count of [4, 8]) for (const seed of [0, 1, 2, 3, 4, 5]) {
     const e = make(count, seed), passages = [];
     for (let i = 0; i <= 4500; i++) {
       const before = e.textureLimit;
       e.plan(i / 5);
       limits.add(e.textureLimit);
       if (e.textureLimit !== before && e.textureLimit < 4) {
-        const settled = e.lastUpperChange, until = e.nextTexture;
-        assert.ok(until - settled >= 40 && until - settled <= 70);
+        const settled = e.barePassage.clearAt, until = e.nextTexture;
+        assert.ok(Math.abs(until - settled - 10)<1e-8);
         passages.push({ settled, until, limit: e.textureLimit });
       }
     }
@@ -67,6 +67,8 @@ test('full quartets alternate with sustained thinner passages after outgoing tai
     for (const passage of passages) for (let at = passage.settled + 1; at < Math.min(passage.until, 900); at += 5) {
       const ringing = bells.filter(n => n.at <= at && n.at + soundDuration(n.notes[0]) + TAIL > at);
       assert.ok(new Set(ringing.map(n => n.performer)).size <= passage.limit, 'thinning lasts after the actual audio tails');
+      assert.ok(bells.filter(n=>n.at>=passage.settled&&n.at<passage.until).every(n=>n.notes[0].volume<=0.2),'exposed bells retain ensemble levels');
+      assert.ok(!e.events.some(n=>n.notes[0].kind==='bass'&&n.at<=at&&n.notes.some(note=>n.at+note.duration+TAIL>at)), 'the ten-second passage has no bass or organ tail');
     }
     const basses = e.events.filter(n => n.notes[0].kind === 'bass' && n.bass.upper.length === 4);
     assert.ok(basses.length, 'four upper players can sound with bass, without a fifth window');
@@ -76,8 +78,8 @@ test('full quartets alternate with sustained thinner passages after outgoing tai
           ((intervals.includes(4) && intervals.includes(11)) || (intervals.includes(3) && intervals.includes(10)))) completeNinths++;
     }
   }
-  assert.deepEqual([...limits].sort(), [2, 3, 4]);
-  assert.ok(completeNinths >= 10, 'generated performances actually realize full major/minor ninths');
+  assert.deepEqual([...limits].sort(), [2, 4]);
+  assert.ok(completeNinths >= 10, `generated performances actually realize full major/minor ninths: ${completeNinths}`);
 });
 
 test('borrowed flat-six roots occur occasionally only under an open fifth with a safely spaced seventh', () => {
@@ -94,7 +96,7 @@ test('borrowed flat-six roots occur occasionally only under an open fifth with a
 
 test('seeded ensembles remain distinct, sparse, and stable through delayed bass blooms and full tails', () => {
   let bassCount = 0, borrowedCount = 0;
-  for (const tone of [110, 121, 200]) for (const seed of [1, 2, 19, 30, 42, 66, 0x237dd253]) for (const count of [2, 3, 4, 8]) {
+  for (const tone of [110, 121, 200]) for (const seed of [1, 2, 5, 19, 30, 42, 66, 70, 0x237dd253]) for (const count of [2, 3, 4, 8]) {
     const e = make(count, seed, tone), events = run(e);
     const bells = events.filter(n => n.notes[0].kind === 'bell');
     const basses = events.filter(n => n.notes[0].kind === 'bass');
@@ -131,7 +133,7 @@ test('seeded ensembles remain distinct, sparse, and stable through delayed bass 
       assert.ok(!basses.some(other => other !== bass && other.at > bass.at && other.at < bass.at + note.duration + TAIL));
     }
     const score = e.snapshot(900);
-    assert.equal(score.version, 16);
+    assert.equal(score.version, 17);
     assert.deepEqual(validateScore(JSON.parse(JSON.stringify(score))).events.map(e => e.notes), score.events.map(e => e.notes));
   }
   assert.ok(bassCount > 100);
