@@ -1,10 +1,12 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-24");
+importScripts("modular-core.js?v=modular-25");
 self.onmessage = ({ data }) => {
   try {
-    // Leave a minute inside the score limit for staggered closing entries.
-    const ensemble = new OpenModular.Ensemble({ seed: data.seed, tone: data.tone, now: 0, durationLimit: 1740 });
+    // Historical handoffs reserve a closing minute; blocks reserve the final room tail.
+    const legacy = data.planner === "handoff";
+    const Planner = legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
+    const ensemble = new Planner({ seed: data.seed, tone: data.tone, now: 0, durationLimit: legacy ? 1740 : 1770 });
     for (const player of data.players) {
       ensemble.join(player.id, { seed: player.seed, length: player.length, now: 0 });
 
@@ -17,7 +19,7 @@ self.onmessage = ({ data }) => {
     if (!events.length) throw Error("No notes were generated.");
     const included = events.filter(e => e.at <= 1800);
     const origin = included[0].at;
-    const score = { format: "open-modular", version: OpenModular.VERSION, seed: data.seed, tone: data.tone,
+    const score = { format: "open-modular", version: legacy ? 17 : OpenModular.VERSION, seed: data.seed, tone: data.tone,
       events: included.map(({ at, ...event }) => ({ ...event, time: at - origin })) };
     self.postMessage({ score: OpenModular.validateScore(score) });
   } catch (error) { self.postMessage({ error: error.message }); }

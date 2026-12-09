@@ -49,48 +49,33 @@ async function open(page, room) {
 }
 async function scoreControls(page) { await page.locator('.modular-scores').evaluate(e => e.open = true); }
 
-test('four windows each render their own distinct bell once, with contrasting envelopes and one audible output', async ({ context }) => {
-  const pages = [];
-  for (let i = 0; i < 4; i++) {
-    const page = await context.newPage();
-    await open(page, 'distinct-output');
-    await page.locator('#modularPlay').click();
-    await expect(page.locator('#ensembleStatus')).toHaveText(`${i + 1} ${i ? 'voices' : 'voice'} · 121 Hz`);
-    pages.push(page);
-  }
-  const firstNotes = [];
-  for (const page of pages) {
-    await expect.poll(() => page.evaluate(() => modularProbe.starts.length), { timeout: 30000 }).toBeGreaterThan(0);
-    const result = await page.evaluate(() => {
-      const p = modularProbe, id = p.messages.find(m => m.type === 'ready').id;
-      const event = p.messages.find(m => m.type === 'event' && m.event.performer === id && m.event.notes[0].kind === 'bell').event;
-      const first = p.starts.filter(n => Math.abs(n.time - p.starts[0].time) < 1e-6);
-      const direct = p.edges.filter(e => e.destination === p.contexts[0].destination);
-      const recording = p.edges.filter(e => e.destination.stream?.getAudioTracks);
-      return { event, partials: 2 + Math.floor(OpenModular.random(event.seed)() * 2),
-        first, direct: direct.length, recording: recording.length,
-        sharedMix: direct[0].source === recording[0].source,
-        recordingActive: recording[0].destination.stream.active };
-    });
-    expect(result.direct).toBe(1);
-    expect(result.recording).toBe(1);
-    expect(result.sharedMix && result.recordingActive).toBe(true);
-    await expect(page.locator('audio')).toHaveCount(0);
-    expect(result.first.length).toBe(result.partials * 2);
-    expect(result.first.filter(n => Math.abs(n.frequency - result.event.notes[0].freq) < 2).length).toBe(result.partials);
-    firstNotes.push(result.event);
-  }
-  expect(new Set(firstNotes.map(e => ((Math.round(12 * Math.log2(e.notes[0].freq / 121)) % 12) + 12) % 12)).size).toBe(4);
-  for (let i = 0; i < firstNotes.length; i++) for (let j = 0; j < i; j++) {
-    const a = firstNotes[i], b = firstNotes[j];
-    if (Math.abs(a.at - b.at) > 5) continue;
-    const x = a.notes[0].envelope, y = b.notes[0].envelope;
-    if (x.shape === y.shape) {
-      expect(x.shape).toBe('swell-long');
-      expect(Math.abs(x.attack - y.attack)).toBeGreaterThanOrEqual(1 - 1e-9);
-    }
-  }
-  for (const page of pages) await page.locator('#modularStop').click();
+test('one Play synchronizes four distinct stereo bells through one audible output', async ({ context }) => {
+  const pages=[];
+  for(let i=0;i<4;i++){const page=await context.newPage();await open(page,'shared-attacks');pages.push(page);}
+  for(const page of pages) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
+  await pages[0].locator('#modularPlay').click();
+  for(const page of pages) await expect(page.locator('#ensembleStatus')).toHaveText('4 voices · 121 Hz');
+  await expect.poll(()=>pages[0].evaluate(()=>modularProbe.starts.length)).toBeGreaterThan(0);
+  const result=await pages[0].evaluate(()=>{
+    const p=modularProbe,batch=p.messages.find(m=>m.type==='events').events;
+    const bells=batch.filter(e=>e.notes[0].kind==='bell');
+    const first=p.starts.filter(n=>Math.abs(n.time-p.starts[0].time)<1e-6);
+    const direct=p.edges.filter(e=>e.destination===p.contexts[0].destination);
+    const recording=p.edges.filter(e=>e.destination.stream?.getAudioTracks);
+    return {bells,first,outputs:direct.length,recording:recording.length,sharedMix:direct[0].source===recording[0].source};
+  });
+  expect(result.bells).toHaveLength(4);
+  expect(new Set(result.bells.map(e=>e.at)).size).toBe(1);
+  expect(new Set(result.bells.map(e=>e.notes[0].production.bellProfile)).size).toBe(4);
+  expect(new Set(result.bells.map(e=>e.notes[0].production.panStart)).size).toBe(4);
+  expect(new Set(result.bells.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
+  for(const e of result.bells)expect(e.notes[0].envelope.attack).toBe(0.005);
+  expect(result.first).toHaveLength(18); // two FM carriers per bell, plus bass carrier/modulator
+  expect(result.outputs).toBe(1);expect(result.recording).toBe(1);expect(result.sharedMix).toBe(true);
+  for(const page of pages.slice(1)) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
+  await expect(pages[0].locator('#audioHostStatus')).toContainText('Keep it open');
+  await pages[2].locator('#modularStop').click();
+  for(const page of pages)await expect(page.locator('#ensembleStatus')).toHaveText('Ready for a voice.');
 });
 
 test('repeated Open clicks launch distinct silent players in one room and keep the launcher available', async ({ page }) => {
@@ -117,7 +102,6 @@ test('repeated Open clicks launch distinct silent players in one room and keep t
   await players[0].locator('#modularTone').fill('155');
   await players[0].locator('#modularPlay').click();
   await expect(players[1].locator('#modularTone')).toHaveValue('155');
-  await players[1].locator('#modularPlay').click();
   for (const player of players) await expect(player.locator('#ensembleStatus')).toHaveText('2 voices · 155 Hz');
 });
 
@@ -149,45 +133,27 @@ test('the simple Open page fits a narrow screen and supports keyboard launching'
   await expect((await opened).locator('#modularPlay')).toBeEnabled();
 });
 
-test('three real windows share tuning, keep their own lengths, and continue after the first closes', async ({ page, context }) => {
-  test.setTimeout(90000);
-  await open(page, 'trio');
-  expect(await page.evaluate(() => modularProbe.contexts.length)).toBe(0);
-  await page.locator('#modularTone').fill('121');
-  await page.locator('#modularLength').selectOption('short');
+test('player lengths stay independent and non-host windows can leave or join at chord boundaries', async ({ page, context }) => {
+  await open(page,'trio');await page.locator('#modularLength').selectOption('short');
+  const second=await context.newPage();await open(second,'trio');await second.locator('#modularLength').selectOption('long');
+  const third=await context.newPage();await open(third,'trio');
   await page.locator('#modularPlay').click();
-  await expect(page.locator('#ensembleStatus')).toHaveText('1 voice · 121 Hz');
-  await expect(page.locator('#windowStatus')).toHaveText(/Solo · \d+\.\d BPM/);
-  const initialBpm = await page.evaluate(() => modularProbe.messages.filter(m => m.type === 'state').at(-1).members[0].bpm);
-  const popup = page.waitForEvent('popup');
-  await page.locator('#addWindow').click();
-  const second = await popup;
-  await expect(second.locator('#modularPlay')).toBeEnabled();
-  expect(await second.evaluate(() => modularProbe.contexts.length)).toBe(0);
-  await expect(second.locator('#modularTone')).toHaveValue('121');
-  await second.locator('#modularLength').selectOption('long');
-  await second.locator('#modularPlay').click();
-  const third = await context.newPage();
-  await open(third, 'trio');
-  await third.locator('#modularPlay').click();
-  for (const p of [page, second, third]) {
-    await expect(p.locator('#ensembleStatus')).toHaveText('3 voices · 121 Hz');
-    await expect.poll(() => p.evaluate(() => modularProbe.starts.length), { timeout: 30000 }).toBeGreaterThan(0);
-  }
-  const state = await third.evaluate(() => modularProbe.messages.filter(m => m.type === 'state').at(-1));
-  expect(state.members.map(m => m.length)).toEqual(['short', 'long', 'infinite']);
-  expect(state.members[0].bpm).toBe(initialBpm);
-  expect(new Set(state.members.map(m => m.bpm)).size).toBe(3);
+  for(const p of [page,second,third])await expect(p.locator('#ensembleStatus')).toHaveText('3 voices · 121 Hz');
+  const state=await page.evaluate(()=>modularProbe.messages.filter(m=>m.type==='state').at(-1));
+  expect(state.members.map(m=>m.length)).toEqual(['short','long','infinite']);
+  await second.close();await expect(third.locator('#ensembleStatus')).toHaveText('2 voices · 121 Hz');
+  const count=await page.evaluate(()=>modularProbe.starts.length);
+  await expect.poll(()=>page.evaluate(()=>modularProbe.starts.length),{timeout:12000}).toBeGreaterThan(count);
+  const fourth=await context.newPage();await fourth.goto('/modular.html?room=trio');
+  await expect(fourth.locator('#ensembleStatus')).toHaveText('3 voices · 121 Hz');
+  expect(await fourth.evaluate(()=>modularProbe.contexts.length)).toBe(0);
   await page.close();
+  await expect(third.locator('#ensembleStatus')).toHaveText('Ready for a voice.');
+  await expect(third.locator('#windowStatus')).toContainText('audio window');
+  await third.locator('#modularPlay').click();
   await expect(third.locator('#ensembleStatus')).toHaveText('2 voices · 121 Hz');
-  const count = await third.evaluate(() => modularProbe.starts.length);
-  await expect.poll(() => third.evaluate(() => modularProbe.starts.length), { timeout: 45000 }).toBeGreaterThan(count);
-  await second.locator('#modularStop').click();
-  await expect(third.locator('#ensembleStatus')).toHaveText('1 voice · 121 Hz');
-  await expect(third.locator('#windowStatus')).toContainText('Solo');
-  const remaining = await third.evaluate(() => modularProbe.messages.filter(m => m.type === 'state').at(-1).members[0]);
-  expect(remaining.bpm).toBe(state.members[2].bpm);
-  expect(await third.evaluate(() => modularProbe.errors)).toEqual([]);
+  await expect.poll(()=>third.evaluate(()=>modularProbe.starts.length)).toBeGreaterThan(0);
+  await third.locator('#modularStop').click();
 });
 
 test('saved scores contain every voice, replay independently, and export real non-silent WAV audio', async ({ page, context }) => {
@@ -195,8 +161,7 @@ test('saved scores contain every voice, replay independently, and export real no
   await open(page, 'score');
   await page.locator('#modularPlay').click();
   const second = await context.newPage();
-  await open(second, 'score');
-  await second.locator('#modularPlay').click();
+  await second.goto('/modular.html?room=score');
   await expect.poll(() => page.evaluate(() => {
     const now = OpenModular.clock();
     return new Set(modularProbe.messages.filter(m => m.type === 'event' && m.event.at <= now).map(m => m.event.performer)).size;
@@ -210,7 +175,6 @@ test('saved scores contain every voice, replay independently, and export real no
   const score = validateScore(JSON.parse(await fs.readFile(await file.path(), 'utf8')));
   expect(new Set(score.events.map(e => e.performer)).size).toBe(2);
   await page.locator('#modularStop').click();
-  await second.locator('#modularStop').click();
   await page.locator('#loadScore').setInputFiles({ name: 'ensemble.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(score)) });
   await expect(page.locator('#loadedScoreStatus')).toContainText('2 voices');
   await page.locator('#replayScore').click();
@@ -241,12 +205,11 @@ test('Stop during startup cancels joining; a paused audio context leaves the ens
   await expect(page.locator('#ensembleStatus')).toHaveText('Ready for a voice.');
   await page.locator('#modularPlay').click();
   const second = await context.newPage();
-  await open(second, 'lifecycle');
-  await second.locator('#modularPlay').click();
+  await second.goto('/modular.html?room=lifecycle');
   await expect(second.locator('#ensembleStatus')).toContainText('2 voices');
   await page.evaluate(() => modularProbe.contexts[0].suspend());
   await expect(page.locator('#windowStatus')).toContainText('Audio paused');
-  await expect(second.locator('#ensembleStatus')).toContainText('1 voice');
+  await expect(second.locator('#ensembleStatus')).toHaveText('Ready for a voice.');
   await page.locator('#modularPlay').click();
   await expect(second.locator('#ensembleStatus')).toContainText('2 voices');
 });
@@ -393,4 +356,35 @@ for (const version of [16,17]) test(`clear upper bells export with preserved sou
   let ending=0;for(let i=wav.length-400;i<wav.length;i+=2)ending=Math.max(ending,Math.abs(wav.readInt16LE(i)));
   expect(ending).toBeLessThanOrEqual(4);
   expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
+});
+
+test('synchronized blocks export evolving stereo audio reproducibly with complete quiet tails',async({page})=>{
+ test.setTimeout(120000);
+ const {BlockEnsemble}=require('../../modular-core');
+ const e=new BlockEnsemble({seed:42,tone:121,now:0});
+ for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'infinite',now:0});
+ for(let tick=0;tick<150;tick++)e.plan(tick/5);
+ const score=validateScore(e.snapshot(30));
+ const render=async()=>{
+  await open(page,'block-export');
+  const download=page.waitForEvent('download');
+  await page.evaluate(score=>OpenModularAudio.export(score),score);
+  return fs.readFile(await(await download).path());
+ };
+ const wav=await render();await page.reload();const again=await render();
+ expect(again.length).toBe(wav.length);
+ let peak=0,error=0,stereo=0,signal=0,maxDifference=0;
+ for(let i=44;i<wav.length;i+=2){const a=wav.readInt16LE(i),b=again.readInt16LE(i);peak=Math.max(peak,Math.abs(a));error+=(a-b)**2;signal+=a*a;maxDifference=Math.max(maxDifference,Math.abs(a-b));}
+ for(let i=44;i<wav.length;i+=4)stereo+=(wav.readInt16LE(i)-wav.readInt16LE(i+2))**2;
+ const samples=(wav.length-44)/2,rate=wav.readUInt32LE(24),duration=(wav.length-44)/(rate*4);
+ const dryEnd=Math.max(...score.events.flatMap(e=>e.notes.map(n=>e.time+n.duration)));
+ expect(peak).toBeGreaterThan(500);expect(peak).toBeLessThan(32767);
+ expect(stereo).toBeGreaterThan(signal*0.01);
+ expect(maxDifference).toBeLessThanOrEqual(3);
+ expect(Math.sqrt(error/samples)).toBeLessThanOrEqual(Math.max(1,Math.sqrt(signal/samples)*0.0001));
+ expect(duration).toBeGreaterThanOrEqual(dryEnd+2);expect(duration).toBeLessThanOrEqual(dryEnd+25.466);
+ let endpoint=0;for(let i=wav.length-400;i<wav.length;i+=2)endpoint=Math.max(endpoint,Math.abs(wav.readInt16LE(i)));
+ expect(endpoint).toBeLessThanOrEqual(4);
+ expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
+ console.log('Chord block PCM',{peak,duration,dryEnd,maxDifference,stereoRatio:stereo/signal});
 });

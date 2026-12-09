@@ -521,7 +521,7 @@
     return filter;
   }
 
-  function createNoteDrift(ctx, destination, wetSend, time, duration, plannedPan, initialPan = 0, highpassHz = 0) {
+  function createNoteDrift(ctx, destination, wetSend, time, duration, plannedPan, initialPan = 0, highpassHz = 0, roomSend = 1) {
     const state = spatialStates.get(ctx);
     const random = state.random;
     const pan = trackNode(ctx, ctx.createStereoPanner());
@@ -534,7 +534,11 @@
     const nodes = [pan, level];
     const output = highpassOutput(ctx, level, highpassHz, node => { nodes.push(trackNode(ctx, node)); return node; });
     output.connect(destination);
-    output.connect(wetSend);
+    if (roomSend === 1) output.connect(wetSend);
+    else {
+      const send = trackNode(ctx, ctx.createGain()); nodes.push(send);
+      send.gain.value = roomSend; output.connect(send); send.connect(wetSend);
+    }
     registerVoice(ctx, nodes, time + duration);
     if (ctx !== audioContext) state.nodes.push(...nodes);
     return pan;
@@ -1211,7 +1215,7 @@
     const varied = envelope && envelope.shape !== "original";
     const soundDuration = varied && envelope.shape === "swell-short" ? envelope.attack + envelope.decay : duration;
 
-    const spatialInput = createNoteDrift(ctx, destination, wetSend, time, duration, note.pan, note.panStart, note.highpassHz);
+    const spatialInput = createNoteDrift(ctx, destination, wetSend, time, duration, note.pan, note.panStart, note.highpassHz, note.roomSend);
     voices.forEach(voice => {
       const carrier = trackNode(ctx, ctx.createOscillator());
       const modulator = trackNode(ctx, ctx.createOscillator());
@@ -1226,10 +1230,17 @@
       carrier.frequency.value = voice.frequency;
       modulator.frequency.value = freq * voice.modRatio;
 
-      modGain.gain.setValueAtTime(freq * voice.modIndex, time);
-      modGain.gain.exponentialRampToValueAtTime(freq * 0.01, time + (duration * 0.3));
+      if (note.fmEnvelope) {
+        for (let i = 0; i < note.fmEnvelope.length; i++) {
+          const point = note.fmEnvelope[i];
+          modGain.gain[i ? "exponentialRampToValueAtTime" : "setValueAtTime"](freq * voice.modIndex * point.level, time + point.time);
+        }
+      } else {
+        modGain.gain.setValueAtTime(freq * voice.modIndex, time);
+        modGain.gain.exponentialRampToValueAtTime(freq * 0.01, time + (duration * 0.3));
+      }
 
-      ampGain.gain.setValueAtTime(0.0001, time);
+      ampGain.gain.setValueAtTime(note.fmEnvelope ? 0 : 0.0001, time);
       const peak = (voice.amp / totalAmp) * volume;
       if (note.conductorEnvelope) {
         for (const point of window.OpenModular.bellGainPoints(note, peak).slice(1)) {
@@ -1287,13 +1298,19 @@
     modGain.gain.linearRampToValueAtTime(freq * 1.8, time + (duration * 0.5)); 
     modGain.gain.linearRampToValueAtTime(0, time + duration);
 
-    ampGain.gain.setValueAtTime(0.0001, time);
     const envelope = planned?.envelope;
-    if (envelope?.shape === "bass-swell") {
+    if (envelope?.shape === "bass-block") {
+      for (const point of window.OpenModular.bellGainPoints(planned, volume)) {
+        const method = point.curve === "set" ? "setValueAtTime" : point.curve === "linear" ? "linearRampToValueAtTime" : "exponentialRampToValueAtTime";
+        ampGain.gain[method](point.value, time + point.time);
+      }
+    } else if (envelope?.shape === "bass-swell") {
+      ampGain.gain.setValueAtTime(0.0001, time);
       ampGain.gain.linearRampToValueAtTime(Math.max(0.0001, volume), time + envelope.attack);
       ampGain.gain.exponentialRampToValueAtTime(0.0001, time + duration - 0.005);
       ampGain.gain.linearRampToValueAtTime(0, time + duration);
     } else {
+      ampGain.gain.setValueAtTime(0.0001, time);
       ampGain.gain.exponentialRampToValueAtTime(volume, time + 2.0);
       ampGain.gain.exponentialRampToValueAtTime(0.0001, time + duration);
     }
@@ -1304,7 +1321,7 @@
 
     modulator.connect(modGain); modGain.connect(carrier.frequency);
     carrier.connect(ampGain); ampGain.connect(lp);
-    lp.connect(createNoteDrift(ctx, destination, wetSend, time, duration, planned?.pan, planned?.panStart, planned?.highpassHz));
+    lp.connect(createNoteDrift(ctx, destination, wetSend, time, duration, planned?.pan, planned?.panStart, planned?.highpassHz, planned?.roomSend));
 
     modulator.start(time); carrier.start(time);
     modulator.stop(time + duration); carrier.stop(time + duration);
@@ -1397,6 +1414,10 @@
       filter.frequency.linearRampToValueAtTime(note.organFilter.peak, time + envelope.attack + envelope.hold * 0.5);
       filter.frequency.linearRampToValueAtTime(note.organFilter.end, end);
       amp.connect(filter);
+      if (note.roomSend !== undefined) {
+        const send = own(ctx.createGain()); send.gain.value = note.roomSend;
+        send.connect(wetSend); wetSend = send;
+      }
       if (note.organFX) {
         const tone = highpassOutput(ctx, filter, note.highpassHz, own);
         connectOrganAir(ctx, tone, destination, wetSend, note, time, own);
@@ -1823,6 +1844,8 @@
           };
         }
         if (note.envelope) planned.envelope = { ...note.envelope };
+        if (version >= 18 && note.fmEnvelope) planned.fmEnvelope = note.fmEnvelope.map(p => ({ ...p }));
+        if (version >= 18 && note.production?.roomSend !== undefined) planned.roomSend = note.production.roomSend;
         if (version >= 15 && note.kind === "bell" && note.envelope) planned.conductorEnvelope = true;
         // Follow each fundamental: remove rumble, while keeping even E0
         // within about half a dB of its dry level at this stage.
@@ -1898,6 +1921,13 @@
       start,
       stop() { stopAllManual(false); },
       state() { return { playing: isPlaying || isEndingNaturally, running: audioContext?.state === "running" }; },
+      scheduleBatch(events) {
+        if (!isPlaying || !bus || audioContext?.state !== "running" || !events.length) return false;
+        const now = window.OpenModular.clock(), origin = audioContext.currentTime;
+        if (events.some(e => e.at - now < 0.03 || e.at - now > 5)) return false;
+        for (const event of events) renderGroup(audioContext, bus.masterInput, bus.reverbSend, planEvent(event, 0), origin + event.at - now);
+        return true;
+      },
       schedule(event) {
         if (!isPlaying || !bus || audioContext?.state !== "running") return false;
         const remaining = event.at - window.OpenModular.clock();

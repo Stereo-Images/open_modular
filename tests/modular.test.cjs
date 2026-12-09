@@ -341,7 +341,7 @@ test('faster voices retain long decays at lower levels without stretching strike
   assert.ok(b.volume < a.volume);
 });
 
-test('shared coordinator survives the first window, expires a frozen voice, and does not rejoin on ping', () => {
+test('one Play starts configured windows, one host emits batches, and host loss stops the group', () => {
   let now = 0, tick, seed = 10;
   const sandbox = {
     self: {}, performance: { timeOrigin: 0, now: () => now * 1000 },
@@ -352,23 +352,40 @@ test('shared coordinator survives the first window, expires a frozen voice, and 
   const context = vm.createContext(sandbox);
   sandbox.importScripts = () => vm.runInContext(fs.readFileSync(require.resolve('../modular-core.js'), 'utf8'), context);
   vm.runInContext(fs.readFileSync(require.resolve('../modular-worker.js'), 'utf8'), context);
-  function connect() {
+  function connect(length = 'infinite') {
     const messages = [];
     const port = { postMessage(data) { messages.push(structuredClone(data)); }, start() {}, close() {} };
     sandbox.self.onconnect({ ports: [port] });
-    return { messages, send(data) { port.onmessage({ data }); } };
+    const client = { messages, send(data) { port.onmessage({ data }); } };
+    client.send({ type: 'configure', length, available: true, join: true });
+    return client;
   }
   const a = connect(), b = connect();
-  a.send({ type: 'join', tone: 121, length: 'infinite' });
-  b.send({ type: 'join', tone: 200, length: 'infinite' });
-  assert.equal(b.messages.find(n => n.type === 'joined').tone, 121);
-  a.send({ type: 'disconnect' });
-  for (now = 0.2; now < 20; now += 0.2) { b.send({ type: 'ping' }); tick(); }
-  assert.ok(b.messages.some(n => n.type === 'event' && n.event.performer === 'w2'));
-  now = 30; tick();
-  assert.ok(b.messages.some(n => n.type === 'left' && n.reason.includes('paused')));
-  b.send({ type: 'ping' }); now = 32; tick();
-  assert.equal(b.messages.filter(n => n.type === 'state').at(-1).members.length, 0);
-  b.send({ type: 'join', tone: 200, length: 'infinite' });
-  assert.equal(b.messages.filter(n => n.type === 'joined').at(-1).tone, 200);
+  a.send({ type: 'play', tone: 121, seed: 42 });
+  assert.equal(b.messages.find(n => n.type === 'groupStarted').members.length, 2);
+  for (now = 0.2; now < 8; now += 0.2) { a.send({type:'ping'}); b.send({type:'ping'}); tick(); }
+  const batch = b.messages.find(n=>n.type==='events').events;
+  assert.equal(new Set(batch.map(e=>e.at)).size,1);
+  assert.equal(new Set(batch.filter(e=>e.notes[0].kind==='bell').map(e=>e.performer)).size,2);
+  for (now = 8; now < 110; now += 0.2) { a.send({type:'ping'}); tick(); }
+  assert.equal(a.messages.filter(n=>n.type==='state').at(-1).members.length,2,
+    'a silent background participant survives more than 90 seconds without timer pings');
+  b.send({type:'disconnect'});
+  for (now = 110; now < 120; now += 0.2) { a.send({type:'ping'}); tick(); }
+  assert.ok(a.messages.some(n=>n.type==='state'&&n.members.length===1));
+  const c = connect('short');
+  assert.ok(c.messages.some(n=>n.type==='groupStarted'));
+  a.send({type:'disconnect'});
+  assert.ok(c.messages.some(n=>n.type==='groupStopped'&&n.reason.includes('closed')));
+  c.send({type:'play',tone:200,seed:7});
+  assert.equal(c.messages.filter(n=>n.type==='groupStarted').at(-1).tone,200);
+  now=132; tick();
+  assert.ok(c.messages.some(n=>n.type==='groupStopped'&&n.reason.includes('paused')));
+  c.send({type:'ping'}); now=134; tick();
+  assert.equal(c.messages.filter(n=>n.type==='state').at(-1).members.length,0);
+  c.send({type:'play',tone:121,seed:42});
+  now=135.2; c.send({type:'ping'}); tick(); // first block at 136.5 is queued
+  assert.ok(c.messages.filter(n=>n.type==='events').at(-1).events.every(e=>e.at>now));
+  c.send({type:'stop'}); now=142; c.send({type:'score',request:1});
+  assert.equal(c.messages.filter(n=>n.type==='score').at(-1).score.events.length,0);
 });

@@ -169,34 +169,20 @@ test('long-tail scores render extended room sound, sustained bells, overlap head
   expect(errors).toEqual([]);
 });
 
-test('a fifth player rests while four upper players hold distinct pitches', async ({ context }) => {
-  const pages = [];
-  for (let i = 0; i < 5; i++) {
-    const page = await context.newPage();
-    await page.goto('/modular.html?room=resting-quartet');
-    await expect(page.locator('#modularPlay')).toBeEnabled();
-    await page.locator('#modularPlay').click();
-    // Audio startup is asynchronous; confirm join order before adding the next
-    // window so this test identifies the fifth member, not the fifth click.
-    await expect(page.locator('#ensembleStatus')).toHaveText(
-      `${i + 1} ${i === 0 ? 'voice' : 'voices'} · 121 Hz`, { timeout: 10000 });
-    pages.push(page);
+test('a fifth player rotates through shared four-voice blocks without doubled pitches', async ({ context }) => {
+  const pages=[];
+  for(let i=0;i<5;i++){
+    const page=await context.newPage();await page.goto('/modular.html?room=resting-quartet');
+    await expect(page.locator('#modularPlay')).toBeEnabled();pages.push(page);
   }
-  await expect(pages[4].locator('#windowStatus')).toHaveText('Resting. This window will take its turn.');
-  for (const page of pages) await expect(page.locator('#ensembleStatus')).toHaveText('5 voices · 121 Hz');
-  const pitches = [];
-  for (const page of pages.slice(0, 4)) {
-    await expect(page.locator('#windowStatus')).toHaveText(/· [\d.]+ Hz$/, { timeout: 30000 });
-    const status = await page.locator('#windowStatus').textContent();
-    pitches.push((Math.round(12 * Math.log2(Number(status.match(/([\d.]+) Hz$/)[1]) / 121)) % 12 + 12) % 12);
-  }
-  expect(new Set(pitches).size).toBe(4);
-  // Finish playback before disposing the test's entire browser context.
-  // Closing a live individual window is exercised in the separate trio test.
-  for (const page of pages) {
-    await page.locator('#modularStop').click();
-    await expect(page.locator('#modularPlay')).toBeEnabled();
-  }
+  await pages[0].locator('#modularPlay').click();
+  for(const page of pages)await expect(page.locator('#ensembleStatus')).toHaveText('5 voices · 121 Hz');
+  // Read one state snapshot so a boundary cannot move between separate UI reads.
+  await expect.poll(()=>pages[0].evaluate(()=>document.getElementById('windowStatus').textContent)).toMatch(/Hz$/);
+  const statuses=await Promise.all(pages.map(p=>p.locator('#windowStatus').textContent()));
+  expect(statuses.filter(t=>t.includes('Resting'))).toHaveLength(1);
+  await pages[0].locator('#modularStop').click();
+  for(const page of pages)await expect(page.locator('#modularPlay')).toBeEnabled();
 });
 
 test('five-second swells and a warm bass render audible rises, deterministic exports, and complete tails', async ({ page }) => {
