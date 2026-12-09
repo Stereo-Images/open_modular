@@ -71,11 +71,12 @@ self.onconnect = ({ ports: [port] }) => {
 setInterval(() => {
   const now = clock();
   for (const client of clients.values()) {
-    if ((ensemble?.members.has(client.id) || host === client.id) && now - client.seen > 8) {
-      if (host === client.id) stopGroup("The audio window paused. Press Play to start again.");
-      else { ensemble.leave(client.id, now); send(client, { type: "left", reason: "Connection paused. Reopen this window to rejoin." }); }
-    }
-    if (now - client.seen > 90) disconnect(client, now);
+    if (host === client.id && now - client.seen > 8)
+      stopGroup("The audio window paused. Press Play to start again.");
+    // Silent participant tabs can have heavily throttled timers. Their voices
+    // are rendered by the host, so a delayed ping must not remove them. Normal
+    // closure still sends disconnect; stale idle ports expire after playback.
+    if (!host && now - client.seen > 90) disconnect(client, now);
   }
   if (ensemble && host) {
     const { events, ended } = ensemble.plan(now);

@@ -367,8 +367,11 @@ test('one Play starts configured windows, one host emits batches, and host loss 
   const batch = b.messages.find(n=>n.type==='events').events;
   assert.equal(new Set(batch.map(e=>e.at)).size,1);
   assert.equal(new Set(batch.filter(e=>e.notes[0].kind==='bell').map(e=>e.performer)).size,2);
+  for (now = 8; now < 110; now += 0.2) { a.send({type:'ping'}); tick(); }
+  assert.equal(a.messages.filter(n=>n.type==='state').at(-1).members.length,2,
+    'a silent background participant survives more than 90 seconds without timer pings');
   b.send({type:'disconnect'});
-  for (now = 8; now < 18; now += 0.2) { a.send({type:'ping'}); tick(); }
+  for (now = 110; now < 120; now += 0.2) { a.send({type:'ping'}); tick(); }
   assert.ok(a.messages.some(n=>n.type==='state'&&n.members.length===1));
   const c = connect('short');
   assert.ok(c.messages.some(n=>n.type==='groupStarted'));
@@ -376,13 +379,13 @@ test('one Play starts configured windows, one host emits batches, and host loss 
   assert.ok(c.messages.some(n=>n.type==='groupStopped'&&n.reason.includes('closed')));
   c.send({type:'play',tone:200,seed:7});
   assert.equal(c.messages.filter(n=>n.type==='groupStarted').at(-1).tone,200);
-  now=30; tick();
+  now=132; tick();
   assert.ok(c.messages.some(n=>n.type==='groupStopped'&&n.reason.includes('paused')));
-  c.send({type:'ping'}); now=32; tick();
+  c.send({type:'ping'}); now=134; tick();
   assert.equal(c.messages.filter(n=>n.type==='state').at(-1).members.length,0);
   c.send({type:'play',tone:121,seed:42});
-  now=33.2; c.send({type:'ping'}); tick(); // first block at 34.5 is queued
+  now=135.2; c.send({type:'ping'}); tick(); // first block at 136.5 is queued
   assert.ok(c.messages.filter(n=>n.type==='events').at(-1).events.every(e=>e.at>now));
-  c.send({type:'stop'}); now=40; c.send({type:'score',request:1});
+  c.send({type:'stop'}); now=142; c.send({type:'score',request:1});
   assert.equal(c.messages.filter(n=>n.type==='score').at(-1).score.events.length,0);
 });
