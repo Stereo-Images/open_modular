@@ -14,7 +14,7 @@
       (navigator.maxTouchPoints > 0 && /Macintosh/i.test(navigator.userAgent));
     let worker, id, ready = false, joined = false, joining = false, replaying = false;
     let disposed = false, revision = 0, lastReply = clock(), exporting = false, startingAudio = false;
-    let ensemble = { members: [], notes: 0 }, loadedScore = null, requestId = 0;
+    let ensemble = { members: [], notes: 0, audioHost: null }, loadedScore = null, requestId = 0;
     const pending = new Map();
     const listeners = [];
     const urls = new Map();
