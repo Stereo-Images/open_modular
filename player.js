@@ -1226,6 +1226,12 @@
       filter.type = "lowpass";
       filter.frequency.value = note.filterCutoff ?? Math.min(freq * 3.5, 6000);
       filter.Q.value = 0.6;
+      if (note.strikeCutoff) {
+        // A brief bright edge from this bell's own FM carriers, not a new
+        // click/noise voice. The filter returns to its stable bell identity.
+        filter.frequency.setValueAtTime(note.strikeCutoff, time);
+        filter.frequency.exponentialRampToValueAtTime(note.filterCutoff, time + 0.035);
+      }
 
       carrier.frequency.value = voice.frequency;
       modulator.frequency.value = freq * voice.modRatio;
@@ -1846,6 +1852,7 @@
         if (note.envelope) planned.envelope = { ...note.envelope };
         if (version >= 18 && note.fmEnvelope) planned.fmEnvelope = note.fmEnvelope.map(p => ({ ...p }));
         if (version >= 18 && note.production?.roomSend !== undefined) planned.roomSend = note.production.roomSend;
+        if (version >= 19 && note.production?.strikeCutoff !== undefined) planned.strikeCutoff = note.production.strikeCutoff;
         if (version >= 15 && note.kind === "bell" && note.envelope) planned.conductorEnvelope = true;
         // Follow each fundamental: remove rumble, while keeping even E0
         // within about half a dB of its dry level at this stage.
