@@ -55,7 +55,7 @@ test('nearby players use contrasting gestures, with distinct rises when both are
       assert.ok(Math.abs(x.attack - y.attack) >= 1 - 1e-9);
       longPairs++;
     }
-    const score = { format: 'open-modular', version: 15, seed, tone: 121,
+    const score = { format: 'open-modular', version: 16, seed, tone: 121,
       events: events.map(({ at, ...e }) => ({ ...e, time: at })) };
     assert.deepEqual(validateScore(score).events.map(e => e.notes), score.events.map(e => e.notes));
     if (seed < 3) assert.deepEqual(performance(seed), events, 'seed and membership replay reproduce every choice');

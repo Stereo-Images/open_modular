@@ -593,7 +593,7 @@ test('most current bell strikes retain inharmonic ratios, with occasional rounde
   audio.stop(); h.advance(0.2);
 });
 
-for (const version of [12, 13, 14, 15]) test(`version-${version} pitches and high-pass routes agree in live, replay, and export`, async () => {
+for (const version of [12, 13, 14, 15, 16]) test(`version-${version} pitches and high-pass routes agree in live, replay, and export`, async () => {
   const legacy = require('./fixtures/modular-v11.json');
   const event = structuredClone(legacy.events.find(e => e.notes.length > 1));
   event.time = 0;
@@ -1593,6 +1593,7 @@ test('live and offline room, resonator phase, and mix automation use a common or
 
 function audioBuffer(channels, sampleRate = 44100) {
   return { numberOfChannels: channels.length, length: channels[0].length, sampleRate,
+    getChannelData(channel) { return channels[channel]; },
     copyFromChannel(target, channel, offset) { target.set(channels[channel].subarray(offset, offset + target.length)); }
   };
 }
@@ -1865,3 +1866,24 @@ test('failed offline resonator setup stops partial oscillators and leaves export
   h.api.stopAllManual(true);
 });
 
+
+test('clear bell color matches live and export, and new exports trim only final padding', async () => {
+  const score={format:'open-modular',version:16,seed:42,tone:121,events:[{time:0,seed:81,performer:'a',notes:[{
+    kind:'bell',freq:300,duration:30,volume:0.2,tension:0.12,instability:0.04,
+    production:{brightness:0.65,panStart:0,panEnd:0,clearBell:true},
+    envelope:{shape:'original',attack:0.01,decay:29.99,curve:'continuous'}
+  }]}]};
+  const live=modularAudioHarness(), offline=modularAudioHarness();
+  await live.sandbox.OpenModularAudio.start(42,16);
+  live.sandbox.OpenModularAudio.schedule({...score.events[0],at:2.5});
+  const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
+  assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
+  assert.ok(ctx.nodes.some(n=>n.kind==='filter'&&n.frequency.value===1800));
+  const channels=[new Float32Array(ctx.length),new Float32Array(ctx.length)];
+  channels[0][100]=0.4;channels[1][40*44100]=0.0002;
+  ctx.resolve(audioBuffer(channels));await pending;
+  const frames=offline.workers[0].messages.filter(m=>m.type==='samples').reduce((sum,m)=>sum+m.frames,0);
+  assert.equal(frames,42*44100+1);
+  assert.equal(channels[1][40*44100],Math.fround(0.0002),'the source render remains untouched');
+  live.sandbox.OpenModularAudio.stop();live.advance(0.2);
+});

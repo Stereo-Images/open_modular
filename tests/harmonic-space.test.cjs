@@ -94,7 +94,7 @@ test('borrowed flat-six roots occur occasionally only under an open fifth with a
 
 test('seeded ensembles remain distinct, sparse, and stable through delayed bass blooms and full tails', () => {
   let bassCount = 0, borrowedCount = 0;
-  for (const tone of [110, 121, 200]) for (const seed of [1, 19, 30, 42, 66, 0x237dd253]) for (const count of [2, 3, 4, 8]) {
+  for (const tone of [110, 121, 200]) for (const seed of [1, 2, 19, 30, 42, 66, 0x237dd253]) for (const count of [2, 3, 4, 8]) {
     const e = make(count, seed, tone), events = run(e);
     const bells = events.filter(n => n.notes[0].kind === 'bell');
     const basses = events.filter(n => n.notes[0].kind === 'bass');
@@ -131,7 +131,7 @@ test('seeded ensembles remain distinct, sparse, and stable through delayed bass 
       assert.ok(!basses.some(other => other !== bass && other.at > bass.at && other.at < bass.at + note.duration + TAIL));
     }
     const score = e.snapshot(900);
-    assert.equal(score.version, 15);
+    assert.equal(score.version, 16);
     assert.deepEqual(validateScore(JSON.parse(JSON.stringify(score))).events.map(e => e.notes), score.events.map(e => e.notes));
   }
   assert.ok(bassCount > 100);

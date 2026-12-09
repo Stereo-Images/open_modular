@@ -227,7 +227,7 @@ test('production spreads strikes, gives bright peers darker answers, and shares 
 test('version-15 envelopes survive saving and version-1 through version-14 scores retain their rendering contracts', () => {
   const e = make(); join(e, 'a', 81); advance(e, 0, 60);
   const current = e.snapshot(60);
-  assert.equal(current.version, 15);
+  assert.equal(current.version, 16);
   const v14 = require('./fixtures/modular-v14.json');
   assert.deepEqual(validateScore(v14).events.map(e => e.notes), v14.events.map(e => e.notes));
   assert.deepEqual(validateScore(JSON.parse(JSON.stringify(current))).events.map(e => e.notes), current.events.map(e => e.notes));

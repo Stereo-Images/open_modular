@@ -80,7 +80,7 @@ test('foreground reservations account for future peaks and never admit a fourth 
           event.at - old.at >= 2 - 1e-9 && event.at - old.at <= 4 + 1e-9));
       }
     }
-    assert.equal(validateScore(e.snapshot(600)).version, 15);
+    assert.equal(validateScore(e.snapshot(600)).version, 16);
   }
   assert.ok(entries > 1000 && responses > 10);
 });

@@ -83,7 +83,7 @@ test('new scores restore sounding pitches and whole-Hz roots without reinterpret
   for (const tone of [110, 111, 121, 199, 200]) assert.equal(make(tone).tone, tone);
   for (const tone of [109, 201, 121.5, NaN, Infinity, '121']) assert.throws(() => make(tone), /root/);
   const score = run(make(), 90).snapshot(90);
-  assert.equal(score.version, 15);
+  assert.equal(score.version, 16);
   assert.equal(score.tone, 121);
   const ranges = { bell: [110, 415.30], bass: [41.2, 174.62], organ: [41.2, 523.25] };
   for (const [kind, [min, max]] of Object.entries(ranges)) {

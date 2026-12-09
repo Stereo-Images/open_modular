@@ -373,3 +373,24 @@ test('three envelope shapes render reproducibly across reload with slow onsets a
   expect(finalTail).toBeLessThan(2);
   expect(await page.evaluate(() => modularProbe.errors)).toEqual([]);
 });
+
+test('clear upper bells export with preserved sound and a quiet trimmed endpoint', async ({page}) => {
+  test.setTimeout(90000);
+  await open(page,'clear-export');
+  const score={format:'open-modular',version:16,seed:42,tone:121,events:[{time:0,seed:81,performer:'a',notes:[{
+    kind:'bell',freq:300,duration:30,volume:0.2,tension:0.12,instability:0.04,
+    production:{brightness:0.65,panStart:0,panEnd:0,clearBell:true},
+    envelope:{shape:'original',attack:0.01,decay:29.99,curve:'continuous'}
+  }]}]};
+  const download=page.waitForEvent('download');
+  await page.evaluate(score=>window.OpenModularAudio.export(score),score);
+  const wav=await fs.readFile(await(await download).path());
+  const rate=wav.readUInt32LE(24),frames=(wav.length-44)/4;
+  expect(frames/rate).toBeGreaterThanOrEqual(32);
+  expect(frames/rate).toBeLessThanOrEqual(55.466);
+  let peak=0;for(let i=44;i<wav.length;i+=2)peak=Math.max(peak,Math.abs(wav.readInt16LE(i)));
+  expect(peak).toBeGreaterThan(100);expect(peak).toBeLessThan(32767);
+  let ending=0;for(let i=wav.length-400;i<wav.length;i+=2)ending=Math.max(ending,Math.abs(wav.readInt16LE(i)));
+  expect(ending).toBeLessThanOrEqual(4);
+  expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
+});

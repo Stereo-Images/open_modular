@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 15;
+  const VERSION = 16;
   const MAX_MEMBERS = 8;
   const MAX_UPPER_VOICES = 4;
   const MAX_BELL_ATTACKS = 15;
@@ -334,6 +334,7 @@
       this.pendingBass = null;
       this.harmonicMemory = [];
       this.carriedTone = null;
+      this.lastClearBellAt = -Infinity;
       this.colorRng = random((this.seed ^ 0x434F4C52) >>> 0);
       this.nextReviewAt = now + 2.5;
       this.lastPlannedAt = now;
@@ -815,6 +816,18 @@
           panEnd: -0.35 + index * 0.7 / (pitches.length - 1) },
         envelope: { shape: "organ-pad", attack, hold, decay: duration - attack - hold } }));
     }
+    reserveBassPivot(at) {
+      if (this.pendingBass || Number.isFinite(this.bassDue) || this.carriedTone || this.chordState.suspension ||
+          at < Math.max(this.bassRestUntil, this.chordState.startedAt + 15, this.chordState.upperFreezeUntil)) return;
+      const held = this.heldUpper();
+      if (held.length !== this.upperTarget() || held.filter(n => this.sounding.some(old =>
+          old.kind === "bell" && old.performer === n.performer && old.energy &&
+          estimatedLevel(old.energy, at + 4 - old.at) >= 0.18)).length < 2) return;
+      const bass = this.chooseBass(held, at);
+      if (!bass || this.lastBassSemi !== null && pc(bass.semi) === pc(this.lastBassSemi)) return;
+      this.pendingBass = { choice: bass };
+      this.bassDue = at + 0.25;
+    }
     makeBassEvent(at) {
       this.sounding = this.sounding.filter(n => n.until > at);
       const held = this.heldUpper(), target = this.upperTarget();
@@ -897,7 +910,23 @@
       const ending = at >= member.deadline;
       const proposal = this.conduct(member, at, ending);
       if (!proposal || proposal.semi === null) return null;
-      const previous = member.lastSemi, semi = proposal.semi;
+      const previous = member.lastSemi;
+      let semi = proposal.semi, clearBell = false;
+      // Recolor an existing struck event; never add an attack or change its envelope.
+      if (!ending && draft.note.envelope.shape === "original" && at - this.lastClearBellAt >= 25 &&
+          at >= this.chordState.upperFreezeUntil && at - this.chordState.startedAt >= 8 &&
+          !this.pendingBass && !this.carriedTone && !this.chordState.suspension &&
+          ["hold", "develop", "register"].includes(proposal.motion) &&
+          random((draft.seed ^ 0x434C4541) >>> 0)() < 0.35) {
+        const choices = Array.from({ length: 37 }, (_, i) => i - 12).filter(n =>
+          this.tone * 2 ** (n / 12) >= 260 && this.pitchPalette().chord.includes(pc(n)) && this.safePitch(member, n, at));
+        if (choices.length) {
+          semi = choices.reduce((a, b) => Math.abs(a - proposal.semi) <= Math.abs(b - proposal.semi) ? a : b);
+          clearBell = true;
+          this.lastClearBellAt = at;
+          proposal.motion = semi === previous ? "hold" : Math.abs(semi - previous) === 12 ? "register" : "develop";
+        }
+      }
       if (proposal.motion === "slide") this.pivot(at, "slide", proposal.chord);
       if (proposal.motion === "resolve") this.chordState.suspension = null;
       if (proposal.motion === "suspend") this.chordState.suspension = {
@@ -905,6 +934,10 @@
       };
       const note = { ...draft.note, freq: this.tone * 2 ** (semi / 12),
         tension: this.pitchPalette().chord.includes(pc(semi)) ? 0.12 : 0.25 };
+      if (clearBell) {
+        note.production = { ...note.production, brightness: 0.65, clearBell: true };
+        note.instability = 0.04;
+      }
       const event = { id: ++this.sequence, at, performer: member.id, seed: draft.seed, notes: [note],
         ending, harmony: CHORDS[this.chord].name, key: this.key, inversion: this.inversion,
         motion: proposal.motion, trigger: draft.reason,
@@ -983,6 +1016,7 @@
         } else if (at === this.nextReviewAt) {
           this.nextReviewAt += REVIEW_PERIOD;
           this.reserveHandoff(at);
+          this.reserveBassPivot(at);
           continue;
         } else {
           let member, draft;
@@ -1021,11 +1055,22 @@
     }
   }
 
+  function exportFrameLength(channels, sampleRate, minimumFrames = 0) {
+    const full = channels[0].length, threshold = 0.0001; // -80 dBFS peak, both channels.
+    let last = -1;
+    for (const channel of channels) {
+      for (let i = channel.length - 1; i > last; i--) {
+        if (!Number.isFinite(channel[i]) || Math.abs(channel[i]) >= threshold) { last = i; break; }
+      }
+    }
+    if (last < 0) return full; // Do not disguise an unexpectedly silent render.
+    return Math.min(full, Math.max(minimumFrames, last + 1 + Math.ceil(sampleRate * 2)));
+  }
   function validateScore(input) {
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -1059,6 +1104,10 @@
               !number(p.brightness, 0.18, 0.78) ||
               (n.kind === "bass" && (p.panStart !== 0 || p.panEnd !== 0))) fail();
           clean.production = { panStart: p.panStart, panEnd: p.panEnd, brightness: p.brightness };
+          if (input.version >= 16 && p.clearBell !== undefined) {
+            if (n.kind !== "bell" || typeof p.clearBell !== "boolean") fail();
+            clean.production.clearBell = p.clearBell;
+          }
         }
         if (input.version >= 5 && n.kind === "bell") {
           const p = n.envelope;
@@ -1092,7 +1141,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

@@ -53,6 +53,10 @@ Fuller passages have a nominal duration of 90–135 seconds. Thinner passages re
 
 A bell player reserves its pitch class through the complete dry decay and reverb tail, including after changing pitch, finishing, or leaving. Other bell players cannot take that class, even in another octave, until the tail ends. A voice can repeat its own pitch with overlapping decays, subject to the foreground ceiling. Quieter tails stop occupying foreground capacity while their pitch ownership remains intact. The planner checks significant pitched tails, including the organ, before accepting a new pitch or bass root. Major/minor ninths, 6/9 chords, suspended extensions, minor elevenths, thirteenths, and safely spaced major-ninth/sharp-eleventh colors remain available.
 
+Occasional struck bells move into the upper part of the existing register (at least 260 Hz), with clearer harmonic partials and a more open filter. These accents replace an already scheduled strike, retain its envelope and level, and occur no more often than once every 25 seconds. The organ remains quiet underneath them.
+
+The conductor checks for bass-pivot opportunities every half second once the chord has settled for 15 seconds. It can reserve an entry when at least two held bells are predicted to remain clearly audible through the bass swell, without waiting for the next bell strike. Existing bass-tail spacing, organ compatibility, and the upper-voice freeze still apply.
+
 Harmonic development also retains up to eight earlier harmonic states. Compatible earlier chords receive extra weight in single-voice moves; a bass choice has a 30% chance to use an available remembered chord when the current ringing notes permit it. These are preferences, not a fixed repeating progression.
 
 A bass reinterpretation can carry a held bell into a seventh or ninth, reserve a nearby third or fifth for its resolution, and let it resolve after the arrival freeze once the old tails permit that move. Other players leave that resolution pitch class available. Wide diatonic sevenths can also participate in temporary suspensions; close semitone clashes remain excluded and chordal tritones require at least an octave plus a tritone of separation.
@@ -109,3 +113,5 @@ See [the testing notes](tests/README.md) for coverage and rendering tolerances.
 The starting point was the November 6, 2026 modular revision of Open, [b6e6aca](https://github.com/Stereo-Images/open/commit/b6e6acafdf3dfd01612954d8f92e1f6c99583326). This repository develops that instrument independently.
 
 [MIT License](LICENSE). Copyright (c) 2026 Aaron Koppel.
+
+New performances use score format 16 (the project remains v0.1.0). Their WAV exports render the full room first, then remove only final padding below −80 dBFS in both channels, retaining two seconds after the last above-threshold sample and at least two seconds beyond every dry note. A 50 ms taper ends the remaining near-silence cleanly. Interior pauses are never trimmed. Earlier saved scores retain their previous rendering behavior.

@@ -1695,7 +1695,23 @@
     }
     if (disposed) return;
     exportStatus("Encoding WAV");
-    const wavBlob = await bufferToWave(renderedBuffer);
+    let encodedBuffer = renderedBuffer;
+    if (sessionSnapshot.modular && sessionSnapshot.version >= 16) {
+      const channels = Array.from({ length: renderedBuffer.numberOfChannels }, (_, ch) => renderedBuffer.getChannelData(ch));
+      const length = window.OpenModular.exportFrameLength(channels, sampleRate,
+        Math.ceil(sessionSnapshot.minimumExportDuration * sampleRate));
+      if (length < renderedBuffer.length) {
+        // Only the final 50 ms of sub-threshold sound is tapered to exact zero.
+        const fade = Math.min(Math.ceil(sampleRate * 0.05), length);
+        encodedBuffer = { length, sampleRate, numberOfChannels: channels.length,
+          copyFromChannel(target, ch, offset) {
+            target.set(channels[ch].subarray(offset, offset + target.length));
+            for (let i = Math.max(0, length - fade - offset); i < target.length; i++)
+              target[i] *= Math.max(0, (length - 1 - offset - i) / fade);
+          } };
+      }
+    }
+    const wavBlob = await bufferToWave(encodedBuffer);
     if (disposed) return;
     const url = URL.createObjectURL(wavBlob);
     const a = document.createElement("a");
@@ -1819,12 +1835,15 @@
           if (note.kind === "bell") {
             planned.filterCutoff = Math.min(note.freq * (version >= 10 ? 2.1 + 3 * brightness :
               version >= 9 ? 1.8 + 2.4 * brightness : 2.2 + 3.3 * brightness), 6000);
+            const clearBell = version >= 16 && note.production.clearBell === true;
+            if (clearBell) planned.filterCutoff = Math.min(note.freq * 6, 6000);
             for (const voice of planned.voices) {
               const variation = (voice.modIndex - 1 - note.tension * 2) / 3;
               voice.modIndex = version >= 10 ? 0.5 + 2.2 * brightness + 0.25 * variation :
                 version >= 9 ? 0.25 + 1.2 * brightness + 0.15 * variation : 0.7 + 3.3 * brightness + 0.35 * variation;
               if (version >= 9) {
-                if (harmonicBell) voice.modRatio = Math.round(voice.modRatio);
+                if (harmonicBell || clearBell) voice.modRatio = Math.round(voice.modRatio);
+                if (clearBell) voice.modIndex = 0.9 + 0.15 * variation;
                 voice.frequency = note.freq + (voice.frequency - note.freq) * (version >= 10 ? 0.65 : 0.35);
               }
             }
@@ -1843,6 +1862,7 @@
         roomSeconds, roomProfile: window.OpenModular.roomProfile(score.version),
         seed: score.seed, tone: score.tone, density: 0.12,
         groups, continuation: null, sampleRate: 44100,
+        minimumExportDuration: lastEnd + 2,
         exportDuration: lastEnd + roomSeconds + 0.465,
         filename: `open-modular-${seedHex(score.seed)}-${Date.now()}.wav` };
     }
