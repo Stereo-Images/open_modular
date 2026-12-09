@@ -1,14 +1,13 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-22");
+importScripts("modular-core.js?v=modular-23");
 self.onmessage = ({ data }) => {
   try {
-    const ensemble = new OpenModular.Ensemble({ seed: data.seed, tone: data.tone, now: 0 });
+    // Leave a minute inside the score limit for staggered closing entries.
+    const ensemble = new OpenModular.Ensemble({ seed: data.seed, tone: data.tone, now: 0, durationLimit: 1740 });
     for (const player of data.players) {
       ensemble.join(player.id, { seed: player.seed, length: player.length, now: 0 });
-      const member = ensemble.members.get(player.id);
-      if (player.length === "infinite") member.targetDuration = 1800;
-      if (member.active && player.length === "infinite") member.deadline = 1800;
+
     }
     const events = [];
     for (let tick = 0; tick <= 9000 && ensemble.members.size; tick++) {

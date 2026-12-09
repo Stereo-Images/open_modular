@@ -13,10 +13,12 @@ for(const length of ['short','long','infinite']) test(`full ${length} export con
  assert.equal(JSON.stringify(generate(recipe)),JSON.stringify(score));
  assert.equal(JSON.stringify(e.snapshot(30)),before);
  assert.ok(score.events.at(-1).time<=1800);
+ assert.equal(score.events.at(-1).ending,true);
+
  if(length==='infinite') {
-  for(let minute=0;minute<30;minute++)
+  for(let minute=0;minute<29;minute++)
    assert.ok(score.events.some(e=>e.time>=minute*60 && e.time<(minute+1)*60), `no entries in minute ${minute+1}`);
-  assert.ok(score.events.some(e=>e.time+Math.max(...e.notes.map(n=>n.duration))>=1800), 'final notes sustain through the full performance');
+  assert.ok(score.events.some(e=>e.time+Math.max(...e.notes.map(n=>n.duration))>=1740), 'final notes sustain through the full performance');
  }
  for(const id of [...e.members.keys()])e.leave(id,30);
  assert.deepEqual(e.exportRecipe(),recipe);

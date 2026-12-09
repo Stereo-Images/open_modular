@@ -290,7 +290,8 @@
   }
 
   class Ensemble {
-    constructor({ seed, tone, now }) {
+    constructor({ seed, tone, now, durationLimit = Infinity }) {
+      this.performanceDeadline = now + durationLimit;
       if (!validTone(tone)) throw Error("Choose a root from 110 to 200 Hz in 1 Hz steps.");
       this.seed = seed >>> 0;
       this.tone = tone;
@@ -300,6 +301,10 @@
       this.organRegisterRng = random((this.seed ^ 0x4F524752) >>> 0);
       this.nextOrganAt = now;
       this.organEntries = 0;
+      this.formRng = random((this.seed ^ 0x464F524D) >>> 0);
+      this.organRestPending = false;
+      this.organRestUntil = now;
+      this.closing = null;
       this.rotationRng = random((this.seed ^ 0x524F5441) >>> 0);
       this.textureRng = random((this.seed ^ 0x54455854) >>> 0);
       this.textureLimit = MAX_UPPER_VOICES;
@@ -344,6 +349,7 @@
       if (this.members.has(id)) return;
       if (this.members.size >= MAX_MEMBERS) throw Error("This ensemble already has eight windows.");
       if (!["short", "long", "infinite"].includes(length)) throw Error("Choose Short, Long, or Infinite.");
+      this.cancelClosing();
       const rng = random(seed);
       const duration = length === "short" ? 60 : length === "long" ? 600 + Math.floor(rng() * 1201) : Infinity;
       // Timing depends only on this voice's seed and start, never on its peers,
@@ -358,10 +364,12 @@
         mixRng: random((seed ^ 0xC01A0B0) >>> 0), panCenter: null, brightness: null,
         spaceRng: random((seed ^ 0x53504143) >>> 0), nextStrikeAt: now,
         active, activeSince: now, restSince: now, hasEntered: active, targetDuration: duration,
-        nextAt: phase, deadline: active ? now + duration : Infinity,
+        nextAt: phase, deadline: active ? Math.min(now + duration, this.performanceDeadline) : Infinity,
         step: 0, lastSemi: null, lastKey: null, lastChord: [],
         lastHarmony: -1, peerPitches: new Map(), ending: false, endAt: Infinity,
-        entryCount: 0, lastStrikeAt: -Infinity
+        entryCount: 0, lastStrikeAt: -Infinity,
+        firstSemi: null, motif: [], motifIndex: null, motifStartedAt: null,
+        motifRng: random((seed ^ 0x4D4F5446) >>> 0), nextMotifAt: now + 70
       });
       this.exportPlayers = [...this.members.values()].map(m => ({ id: m.id, seed: m.seed, length: m.length }));
     }
@@ -396,6 +404,62 @@
       }
       this.voicingChanged(now);
     }
+    cancelClosing() {
+      if (!this.closing) return;
+      for (const member of this.members.values()) {
+        if (!member.ending && member.preClosingDeadline !== undefined) member.deadline = member.preClosingDeadline;
+        delete member.preClosingDeadline;
+      }
+      this.closing = null;
+    }
+    prepareClosing(at) {
+      if (this.closing) return;
+      const members = [...this.members.values()].filter(m => !m.ending);
+      if (!members.length || members.some(m => !m.hasEntered || !Number.isFinite(m.deadline) || m.active && m.lastSemi === null)) return;
+      const end = Math.max(...members.map(m => m.deadline));
+      const span = Math.min(45, Math.max(...members.map(m => Math.min(m.targetDuration, this.performanceDeadline))) * 0.25);
+      if (at < end - span) return;
+      const order = members.filter(m => m.active).sort((a,b) => b.deadline - a.deadline || a.id.localeCompare(b.id));
+      if (!order.length) return;
+      this.closing = { startedAt: at, end, finalPerformer: order[0].id };
+      this.pendingBass = null;
+      this.bassDue = Infinity;
+      // Return to an earlier harmony only if every held voice and tail permits it.
+      if (at >= this.chordState.upperFreezeUntil && !this.chordState.suspension && !this.carriedTone) {
+        const held = this.heldUpper();
+        const remembered = this.harmonicMemory.find(h => held.every(n => h.tones.includes(pc(n.semi)) &&
+          this.safePitch(this.members.get(n.performer), n.semi, at, h.tones)));
+        if (remembered) {
+          this.chord = remembered.chord;
+          this.chordState.chordTones = [...remembered.tones];
+          this.chordState.revision = ++this.harmonySerial;
+        }
+      }
+      for (const member of members.filter(m => !m.active)) {
+        member.ending = true;
+        member.endAt = Math.max(at, ...this.sounding.filter(n => n.performer === member.id).map(n => n.until));
+      }
+      order.forEach((member, index) => {
+        member.preClosingDeadline = member.deadline;
+        member.deadline = Math.min(member.deadline, Math.max(at + 2, end - index * 6));
+        member.motifIndex = null;
+      });
+    }
+    recallGesture(member, at) {
+      if (member.motif.length < 2 || at < member.nextMotifAt) return null;
+      if (member.motifIndex === null) {
+        member.motifIndex = 0;
+        member.motifStartedAt = at;
+      }
+      if (at - member.motifStartedAt > 40) {
+        member.motifIndex = null;
+        member.nextMotifAt = at + 70 + member.motifRng() * 60;
+        return null;
+      }
+      const semi = member.motif[member.motifIndex];
+      if (!this.pitchPalette().chord.includes(pc(semi)) || !this.safePitch(member, semi, at)) return null;
+      return { semi, motion: "recall" };
+    }
     activeUpper() { return [...this.members.values()].filter(m => m.active && !m.ending); }
     upperTarget() {
       return Math.min(this.textureLimit, [...this.members.values()].filter(m => !m.ending).length);
@@ -409,11 +473,11 @@
     }
     voicingChanged(at) {
       this.lastUpperChange = Math.max(at, this.lastUpperChange);
-      if (this.chordState.bassRoot === null && this.heldUpper().length >= 2 && !Number.isFinite(this.bassDue))
+      if (!this.closing && this.chordState.bassRoot === null && this.heldUpper().length >= 2 && !Number.isFinite(this.bassDue))
         this.bassDue = Math.max(at + 0.25, this.initialBassAt, this.bassRestUntil);
     }
     rotateUpper(at) {
-      if (at < this.bassLockUntil || this.pendingBass) return;
+      if (this.closing || at < this.bassLockUntil || this.pendingBass) return;
       const waiting = () => [...this.members.values()].filter(m => !m.active && !m.ending)
         .sort((a, b) => a.restSince - b.restSince || a.id.localeCompare(b.id));
       const retire = () => {
@@ -455,7 +519,7 @@
         member.active = true;
         member.activeSince = at;
         if (!member.hasEntered) {
-          member.deadline = at + member.targetDuration;
+          member.deadline = Math.min(at + member.targetDuration, this.performanceDeadline);
           member.hasEntered = true;
         }
         this.voicingChanged(at);
@@ -634,6 +698,15 @@
         return { semi: previous, motion: "hold" };
       }
       if (at < state.upperFreezeUntil || this.pendingBass) return previous === null ? null : { semi: previous, motion: "hold" };
+      if (this.closing) {
+        const semi = member.firstSemi;
+        return semi !== null && this.pitchPalette().chord.includes(pc(semi)) && this.safePitch(member, semi, at)
+          ? { semi, motion: semi === previous ? "hold" : "recall" } : { semi: previous, motion: "hold" };
+      }
+      if (!this.carriedTone && !state.suspension) {
+        const recall = this.recallGesture(member, at);
+        if (recall) return recall;
+      }
       if (this.activeUpper().length > 1 && previous !== null && !this.carriedTone && this.harmonyRng() < pivotProbability(state, at)) {
         if (at >= Math.max(this.bassRestUntil, state.startedAt + 15) && !state.suspension && this.harmonyRng() < 0.65) {
           const bass = this.chooseBass(this.heldUpper(), at);
@@ -796,7 +869,12 @@
       return fill([]);
     }
     organNotes(bass, held, at) {
-      if (at < this.nextOrganAt) return [];
+      if (this.closing || at < Math.max(this.nextOrganAt, this.organRestUntil)) return [];
+      if (this.organRestPending) {
+        this.organRestPending = false;
+        this.organRestUntil = at + 45 + this.formRng() * 25;
+        return [];
+      }
       const enter = this.organRng();
       if (this.organEntries && enter >= 0.65) return [];
       const original = this.organVoicing(bass, held, at);
@@ -808,6 +886,7 @@
       const hold = 16 + this.organRng() * 8, volume = (0.04 + this.organRng() * 0.004) / pitches.length;
       this.nextOrganAt = at + duration + TAIL + 20;
       this.organEntries++;
+      this.organRestPending = this.formRng() < 0.45;
       const weights = pitches.map(semi => held.some(n => pc(n.semi) === pc(semi)) ? 0.85 : 1);
       const weightTotal = weights.reduce((a, b) => a + b, 0);
       return pitches.map((semi, index) => ({ kind: "organ", freq: this.tone * 2 ** (semi / 12),
@@ -817,7 +896,7 @@
         envelope: { shape: "organ-pad", attack, hold, decay: duration - attack - hold } }));
     }
     reserveBassPivot(at) {
-      if (this.pendingBass || Number.isFinite(this.bassDue) || this.carriedTone || this.chordState.suspension ||
+      if (this.closing || this.pendingBass || Number.isFinite(this.bassDue) || this.carriedTone || this.chordState.suspension ||
           at < Math.max(this.bassRestUntil, this.chordState.startedAt + 15, this.chordState.upperFreezeUntil)) return;
       const held = this.heldUpper();
       if (held.length !== this.upperTarget() || held.filter(n => this.sounding.some(old =>
@@ -829,6 +908,7 @@
       this.bassDue = at + 0.25;
     }
     makeBassEvent(at) {
+      if (this.closing) { this.bassDue = Infinity; return null; }
       this.sounding = this.sounding.filter(n => n.until > at);
       const held = this.heldUpper(), target = this.upperTarget();
       const audible = held.filter(n => this.sounding.some(old => old.kind === "bell" &&
@@ -846,10 +926,13 @@
         volume: 0.16 + this.bassRng() * 0.06, tension: 0, instability: 0,
         production: { panStart: 0, panEnd: 0, brightness: 0.2 },
         envelope: { shape: "bass-swell", attack, decay: duration - attack } };
+      const clearBells = held.filter(n => this.sounding.some(old => old.kind === "bell" &&
+        old.performer === n.performer && old.energy && estimatedLevel(old.energy, at - old.at) >= 0.18)).length;
+      const bassLed = clearBells <= 1 && this.formRng() < 0.6;
       const event = { id: ++this.sequence, at, performer: owner.id,
-        seed: Math.floor(this.bassRng() * 4294967296), notes: [note, ...this.organNotes(bass, held, at)], ending: false,
+        seed: Math.floor(this.bassRng() * 4294967296), notes: [note, ...(bassLed ? [] : this.organNotes(bass, held, at))], ending: false,
         harmony: CHORDS[this.chord].name, key: this.key, inversion: null, motion: "bass",
-        bass: { root: pc(bass.semi), borrowed: bass.borrowed, family: bass.family,
+        bass: { arrival: bassLed ? "bass-led" : "bells-first", root: pc(bass.semi), borrowed: bass.borrowed, family: bass.family,
           chord: [0, ...bass.tones].map(n => pc(n + bass.semi)), settledSince: this.chordState.startedAt,
           upper: held.map(n => ({ ...n })) } };
       this.lastBassSemi = bass.semi;
@@ -877,6 +960,13 @@
       event.conductor = { kind: "bass", revision: this.chordState.revision, bassRoot: this.chordState.bassRoot,
         upperFreezeUntil: this.chordState.upperFreezeUntil, chordTones: [...this.chordState.chordTones] };
       event.bass.freezeUntil = this.bassLockUntil;
+      if (bassLed) {
+        // Let the low swell speak before the upper voicing is re-articulated.
+        // Existing tails continue and every pitch still obeys the arrival freeze.
+        this.activeUpper().sort((a,b) => a.lastStrikeAt - b.lastStrikeAt || a.id.localeCompare(b.id))
+          .forEach((m,i) => { m.nextStrikeAt = Math.max(m.nextStrikeAt, at + attack + 2 + i * 1.5); });
+        this.pendingHandoff = null;
+      }
       for (const n of event.notes) this.sounding.push({ semi: Math.round(12 * Math.log2(n.freq / this.tone)),
         kind: n.kind, performer: owner.id, at, duration: n.duration,
         until: at + n.duration + TAIL, envelope: n.envelope,
@@ -904,6 +994,11 @@
           Math.min(1, Math.sqrt(member.period / 7.5)) };
     }
     makeEvent(member, at, draft = null) {
+      if (this.closing?.finalPerformer === member.id && at >= member.deadline) {
+        const others = [...this.members.values()].filter(m => m.id !== member.id);
+        if (others.some(m => !m.ending) || others.some(m => at < m.lastStrikeAt + 6) ||
+            this.sounding.some(n => n.until > at + 45 + TAIL - 6)) return null;
+      }
       this.sounding = this.sounding.filter(n => n.until > at);
       draft ??= this.draftBell(member, at);
       if (!draft || !this.roomFits(at, draft.energy)) return null;
@@ -913,7 +1008,7 @@
       const previous = member.lastSemi;
       let semi = proposal.semi, clearBell = false;
       // Recolor an existing struck event; never add an attack or change its envelope.
-      if (!ending && draft.note.envelope.shape === "original" && at - this.lastClearBellAt >= 25 &&
+      if (!this.closing && !ending && draft.note.envelope.shape === "original" && at - this.lastClearBellAt >= 25 &&
           at >= this.chordState.upperFreezeUntil && at - this.chordState.startedAt >= 8 &&
           !this.pendingBass && !this.carriedTone && !this.chordState.suspension &&
           ["hold", "develop", "register"].includes(proposal.motion) &&
@@ -949,6 +1044,15 @@
         until: at + soundDuration + TAIL, brightness: note.production.brightness,
         envelope: note.envelope, roomSeconds: roomSeconds(VERSION), energy: draft.energy });
       member.lastSemi = semi;
+      if (member.firstSemi === null) member.firstSemi = semi;
+      if (proposal.motion === "recall" && !this.closing && member.motifIndex !== null) {
+        if (++member.motifIndex >= member.motif.length) {
+          member.motifIndex = null;
+          member.nextMotifAt = at + 70 + member.motifRng() * 60;
+        }
+      } else if (!this.closing && member.motif.length < 3 && member.motif.at(-1) !== semi) {
+        member.motif.push(semi);
+      }
       member.lastStrikeAt = at;
       member.nextStrikeAt = at + MIN_RESTRIKE;
       // A semitone suspension resolves only after its own old pitch is quiet.
@@ -1006,6 +1110,7 @@
         if (at > horizon) break;
         this.lastPlannedAt = at;
         this.sounding = this.sounding.filter(n => n.until > at);
+        this.prepareClosing(at);
         this.rotateUpper(at);
         // Rotation may cancel the reservation whose timestamp selected this turn.
         if (at !== this.bassDue && at !== this.nextReviewAt && at !== this.pendingHandoff?.at && at !== upcoming[0].nextAt) continue;
