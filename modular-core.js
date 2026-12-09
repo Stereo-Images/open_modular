@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 18;
+  const VERSION = 19;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -168,7 +168,7 @@
       const safePeak = Math.max(0.0001, peak);
       return [{ time: 0, value: 0, curve: "set" },
         { time: e.attack, value: safePeak, curve: "linear" },
-        { time: e.attack + Math.min(0.4, (end - e.attack - e.release) * 0.35), value: safePeak * e.body, curve: "exponential" },
+        { time: e.attack + (e.transient ?? Math.min(0.4, (end - e.attack - e.release) * 0.35)), value: safePeak * e.body, curve: "exponential" },
         { time: end - e.release, value: safePeak * e.body * 0.7, curve: "exponential" },
         { time: end - 0.005, value: 0.0001, curve: "exponential" },
         { time: end, value: 0, curve: "linear" }];
@@ -1402,9 +1402,191 @@
     snapshot(now) {
       const events = this.events.filter(e => e.at <= now && e.at >= now - SCORE_SECONDS);
       const origin = events[0]?.at ?? now;
-      return { format: "open-modular", version: VERSION, seed: this.seed, tone: this.tone,
+      return { format: "open-modular", version: 18, seed: this.seed, tone: this.tone,
         events: events.map(({ at, ...e }) => ({ ...e, time: at - origin })) };
     }
+  }
+
+  // Version 19 adds phrase memory without rewriting historical block recipes.
+  const PHRASE_CHORDS = [...BLOCK_CHORDS, ...CHORDS.filter(c => ["I", "IVmaj7", "Isus4"].includes(c.name)),
+    { name: "I5", tones: [0, 7] }, { name: "iv6", tones: [5, 8, 0, 2] }];
+  const phraseChord = name => PHRASE_CHORDS.find(c => c.name === name);
+  function phraseVoicings(tone, chord, bass, count) {
+    // Reserve the bass pitch class where possible. A bare fifth deliberately
+    // retains both upper notes; upper players never double one another.
+    const tones = chord.tones.length > 2 ? chord.tones.filter(n => n !== bass) : chord.tones;
+    const upper = { name: `phrase/${chord.name}/${bass}`, tones: [bass, ...tones] };
+    return blockVoicings(tone, upper, count).filter(notes => chord.name !== "iv6" || notes.some(n => pc(n) === 8));
+  }
+  class PhraseEnsemble extends BlockEnsemble {
+    constructor(options) {
+      super(options);
+      this.phraseRng = random(this.seed ^ 0x50485253);
+      this.melodyRng = random(this.seed ^ 0x4D454C50);
+      this.voicingRng = random(this.seed ^ 0x564F4943);
+      this.phraseIndex = -1; this.stageIndex = -1; this.stageBlocks = 0;
+      this.lastBorrowedAt = -Infinity; this.lastPhraseKind = null;
+      this.motif = this.melodyRng() < 0.5 ? [4, 5, 4, 2] : [7, 9, 7, 5];
+      this.topSemi = null; this.homeVoicing = null; this.phrase = [];
+    }
+    exportRecipe() { return { ...super.exportRecipe(), planner: "phrases" }; }
+    beginPhrase(at) {
+      this.phraseIndex++;
+      // The same four-note gesture returns with different harmonizations.
+      const [a, b, c, d] = this.motif;
+      const step = (name, bass, top, role, blocks = 2, extra = {}) => ({ name, bass, top, role, blocks, ...extra });
+      const home = () => step(this.phraseIndex === 0 || this.phraseRng() < 0.5 ? "Imaj9" : "I6/9", 0, a, "home", 2);
+      const arrival = () => step("I6/9", 0, a, "arrival", 2 + (this.phraseRng() < 0.4 ? 1 : 0));
+      const paths = [
+        { value: "return", weight: 3 }, { value: "pedal", weight: 2.5 },
+        { value: "descending", weight: 1.5 }, { value: "suspension", weight: 1.2 },
+        { value: "open", weight: 1.3 }
+      ];
+      if (this.phraseIndex > 0 && at - this.lastBorrowedAt >= 90) paths.push({ value: "borrowed", weight: 0.9 });
+      const kind = this.phraseIndex === 0 ? "return" : choose(paths.map(p => ({ ...p,
+        weight: p.weight * (p.value === this.lastPhraseKind ? 0.15 : 1) })), this.phraseRng);
+      this.lastPhraseKind = kind;
+      const depart = () => step("ii9", 2, b, "departure", 1 + (this.phraseRng() < 0.65 ? 1 : 0));
+      if (kind === "return" || kind === "open") {
+        this.phrase = [home(), depart(), step("vi9", 9, c, "hover", 2),
+          step("V9sus4", 7, d, "open", 1 + (this.phraseRng() < 0.4 ? 1 : 0))];
+        if (kind === "return") this.phrase.push(arrival());
+      } else if (kind === "pedal") {
+        this.phrase = [home(), step("IVmaj9", 0, b, "pedal", 2), step(c === 7 ? "I6/9" : "ii9", 0, c, "pedal", 2),
+          step("V9sus4", 7, d, "departure", 1), step("vi9", 9, a, "open", 2)];
+      } else if (kind === "descending") {
+        this.phrase = [home(), step("Imaj9", 11, a, "inversion", 1), step("vi9", 9, c, "inversion", 2),
+          step("V9sus4", 7, d, "inversion", 1), arrival()];
+      } else if (kind === "suspension") {
+        this.phrase = [step("I5", 0, 7, "bare", 1), step("Isus4", 0, 5, "suspension", 1),
+          step("I", 0, 4, "resolution", 1), step("Imaj9", 0, a, "arrival", 3)];
+      } else {
+        // Prepare the semitone with two spacious, lightly reverberated blocks.
+        // Existing tails are left intact; only new room input is reduced.
+        this.lastBorrowedAt = at;
+        this.phrase = [home(), step("IVmaj7", 5, 4, "prepare", 2, { room: 0.12 }),
+          step("iv6", 5, 2, "borrowed", 1, { room: 0.12 }),
+          step("Imaj9", 0, 4, "arrival", 3, { room: 0.2 })];
+      }
+      this.stageIndex = 0; this.stageBlocks = 0;
+    }
+    selectPhraseVoicing(players, options, stage, change) {
+      const topPCs = [...new Set(options.map(n => pc(n.at(-1))))];
+      const distance = n => Math.min(pc(n - stage.top), pc(stage.top - n));
+      const nearest = Math.min(...topPCs.map(distance));
+      options = options.filter(n => distance(pc(n.at(-1))) === nearest);
+      if (stage.role === "arrival" && this.homeVoicing?.length === players.length) {
+        const changed = options.filter(notes => notes.some((n, i) => n !== this.homeVoicing[i]));
+        if (changed.length) options = changed;
+      }
+      const scored = options.map(notes => {
+        let cost = notes.reduce((sum, n, i) => sum + Math.abs(n - (players[i].lastSemi ?? this.previousVoicing[i] ?? (-2 + i * 5))), 0);
+        cost += 3 * Math.abs(notes.at(-1) - (this.topSemi ?? 10));
+        if (!change && notes.length === this.previousVoicing.length && notes.every((n, i) => n === this.previousVoicing[i])) cost += 8;
+        // A return recalls the opening register while allowing an inner revoicing.
+        if (stage.role === "arrival" && this.homeVoicing?.length === notes.length)
+          cost += notes.reduce((sum, n, i) => sum + Math.abs(n - this.homeVoicing[i]) * 0.5, 0);
+        return { value: notes, cost };
+      }).sort((a, b) => a.cost - b.cost);
+      const best = scored[0].cost;
+      const result = choose(scored.filter(o => o.cost <= best + 3).map(o => ({ value: o.value,
+        weight: Math.exp(-(o.cost - best)) })), this.voicingRng);
+      this.previousVoicing = [...result]; this.topSemi = result.at(-1);
+      if (this.phraseIndex === 0 && this.stageIndex === 0 && !this.homeVoicing) this.homeVoicing = [...result];
+      return result;
+    }
+    makeBlock(at) {
+      const available = [...this.members.values()].filter(m => !m.ending);
+      if (!available.length) return [];
+      let change = this.stageBlocks === 0;
+      if (!this.phrase.length) { this.beginPhrase(at); change = true; }
+      else if (this.stageBlocks >= this.phrase[this.stageIndex].blocks) {
+        this.stageIndex++; this.stageBlocks = 0; change = true;
+        if (this.stageIndex >= this.phrase.length) this.beginPhrase(at);
+      }
+      const deadline = Math.max(...available.map(m => m.deadline));
+      if (this.closing && deadline - at > 14) {
+        this.closing = false; this.beginPhrase(at); change = true;
+      }
+      if (!this.closing && deadline - at <= 14) {
+        this.closing = true; this.stageIndex = 0; this.stageBlocks = 0; change = true;
+        this.phrase = [{ name: "I6/9", bass: 0, top: this.motif[0], role: "arrival", blocks: Infinity }];
+      }
+      const stage = this.phrase[this.stageIndex];
+      const previousChord = this.chord;
+      this.chord = phraseChord(stage.name);
+      if (change && this.blockIndex) this.harmonySerial++;
+      let count = Math.min(available.length, MAX_UPPER_VOICES, this.chord.tones.length > 2 ? this.chord.tones.length - 1 : 2);
+      if (this.blockIndex % 12 === 8 && !["borrowed", "resolution", "arrival"].includes(stage.role)) count = Math.min(count, 2);
+      let options = phraseVoicings(this.tone, this.chord, stage.bass, count);
+      while (!options.length && count > 1) options = phraseVoicings(this.tone, this.chord, stage.bass, --count);
+      // An omitted inner extension is preferable to losing the remembered top
+      // note when four distinct pitches cannot fit below it in this register.
+      while (count > 2 && !options.some(notes => pc(notes.at(-1)) === stage.top))
+        options = phraseVoicings(this.tone, this.chord, stage.bass, --count);
+      const offset = Math.floor(this.blockIndex / 2) % available.length;
+      const players = Array.from({ length: count }, (_, i) => available[(offset + i) % available.length]);
+      players.sort((a, b) => (a.lastSemi ?? 0) - (b.lastSemi ?? 0) || a.id.localeCompare(b.id));
+      const pitches = this.selectPhraseVoicing(players, options, stage, change);
+      const durations = stage.role === "prepare" || stage.role === "arrival" ? [[5, 2], [6, 3], [7, 2]] :
+        stage.role === "borrowed" || stage.role === "suspension" ? [[3, 2], [4, 2], [5, 1]] :
+        change ? [[3, 1], [4, 3], [5, 4], [6, 2], [7, 1]] : [[1, 1], [2, 2], [3, 3], [4, 3], [5, 2], [6, 1], [7, 1]];
+      const duration = this.span = choose(durations.map(([value, weight]) => ({ value, weight })), this.timingRng);
+      const thin = count <= 2 && available.length > 2;
+      const swelling = duration >= 4 && count >= 3 && this.blockIndex > 0 && this.textureRng() < 0.23
+        ? Math.floor(this.textureRng() * (count - 1)) : -1;
+      const makeEvent = (member, notes, seed) => ({ id: ++this.sequence, at, seed, performer: member.id, notes,
+        ending: at + duration >= member.deadline, block: this.blockIndex, blockDuration: duration,
+        harmony: this.chord.name, motion: change && previousChord !== this.chord ? "chord" : "voicing",
+        chordTones: [...this.chord.tones], phrase: this.phraseIndex, phraseKind: this.lastPhraseKind,
+        phraseStage: this.stageIndex, role: stage.role, bassClass: stage.bass, melodyClass: pc(pitches.at(-1)) });
+      for (const m of available) m.active = players.includes(m);
+      const room = stage.room ?? 0.3 + duration * 0.04;
+      const events = players.map((m, i) => {
+        const seed = Math.floor(m.rng() * 4294967296), mix = random(seed ^ 0x4D495842);
+        m.lastSemi = pitches[i];
+        const pan = available.length === 1 ? 0 : m.pan;
+        const envelope = blockEnvelope(seed, duration, i === swelling);
+        let fmEnvelope = blockFM(seed, duration);
+        const struck = i !== swelling;
+        if (struck) {
+          envelope.attack = 0.0015; envelope.decay = duration - envelope.attack; envelope.transient = 0.022;
+          const strike = random(seed ^ 0x5354524B);
+          fmEnvelope = [{ time: 0, level: 8 + strike() * 2 }, { time: 0.028, level: fmEnvelope[0].level }, ...fmEnvelope.slice(1)];
+        }
+        return makeEvent(m, [{ kind: "bell", freq: this.tone * 2 ** (pitches[i] / 12), duration,
+          volume: (0.12 + mix() * 0.025) / Math.sqrt(Math.max(count, thin ? 4 : 1)), tension: 0.12, instability: 0.04,
+          production: { panStart: pan, panEnd: clamp(pan + (mix() - 0.5) * 0.04, -0.6, 0.6), brightness: 0.45 + mix() * 0.2,
+            bellProfile: m.bellProfile, roomSend: room, ...(struck ? { strikeCutoff: 5200 } : {}) }, envelope, fmEnvelope }], seed);
+      });
+      const owner = players.reduce((a, b) => a.deadline >= b.deadline ? a : b);
+      if (available.length >= 2 && !(thin && stage.role === "bare")) {
+        const candidates = [];
+        for (let n = -36; n <= 12; n++) if (pc(n) === stage.bass) {
+          const freq = this.tone * 2 ** (n / 12);
+          if (freq >= BASS_FLOOR && freq <= Math.min(100, this.tone * 2 ** (pitches[0] / 12) / 1.1)) candidates.push(n);
+        }
+        candidates.sort((a, b) => Math.abs(a - (this.bassSemi ?? -17)) - Math.abs(b - (this.bassSemi ?? -17)));
+        this.bassSemi = candidates[0];
+        const seed = Math.floor(this.eventRng() * 4294967296);
+        const notes = [{ kind: "bass", freq: this.tone * 2 ** (this.bassSemi / 12), duration, volume: thin ? 0.07 : 0.09,
+          tension: 0, instability: 0, production: { panStart: 0, panEnd: 0, brightness: 0.2, roomSend: Math.min(0.25, room) },
+          envelope: blockEnvelope(seed, duration, false, true) }];
+        if (!thin && change && duration >= 4 && this.harmonySerial % 3 === 1 && !stage.room) {
+          const organPitches = [this.bassSemi, ...pitches.map(n => n - 12)];
+          while (organPitches.length < 4) organPitches.push(this.bassSemi + 12);
+          for (const semi of organPitches.slice(0, 5)) notes.push({ kind: "organ", freq: this.tone * 2 ** (semi / 12), duration,
+            volume: 0.024 / organPitches.length, tension: 0, instability: 0,
+            production: { panStart: 0, panEnd: 0, brightness: 0.4, roomSend: 0.3 },
+            envelope: { shape: "organ-block", attack: 0.06, hold: duration - 0.76, decay: 0.7 } });
+        }
+        events.push(makeEvent(owner, notes, seed));
+      }
+      for (const m of available) if (at + duration >= m.deadline) { m.ending = true; m.endAt = at + duration + TAIL; }
+      this.stageBlocks++; this.blockIndex++; this.nextAt = at + duration; this.lastPlannedAt = at;
+      return events;
+    }
+    snapshot(now) { return { ...super.snapshot(now), version: VERSION }; }
   }
 
   function exportFrameLength(channels, sampleRate, minimumFrames = 0) {
@@ -1422,7 +1604,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -1460,6 +1642,10 @@
             if (!number(p.roomSend, 0, 1)) fail();
             clean.production.roomSend = p.roomSend;
           }
+          if (input.version >= 19 && p.strikeCutoff !== undefined) {
+            if (n.kind !== "bell" || n.envelope?.shape !== "chord-strike" || !number(p.strikeCutoff, 4000, 6000)) fail();
+            clean.production.strikeCutoff = p.strikeCutoff;
+          }
           if (input.version >= 17 && p.bellProfile !== undefined) {
             if (n.kind !== "bell" || !Number.isInteger(p.bellProfile) || !number(p.bellProfile, 0, BELL_PROFILES.length - 1)) fail();
             clean.production.bellProfile = p.bellProfile;
@@ -1480,17 +1666,23 @@
           } else {
             if (n.kind === "bass" ? p.shape !== "bass-block" || p.attack !== 0.025 :
                 !["chord-strike", "chord-swell"].includes(p.shape) ||
-                (p.shape === "chord-strike" ? p.attack !== 0.005 : n.duration < 4 || !number(p.attack, 1, n.duration * 0.48))) fail();
+                (p.shape === "chord-strike" ? p.attack !== (input.version >= 19 ? 0.0015 : 0.005) : n.duration < 4 || !number(p.attack, 1, n.duration * 0.48))) fail();
             if (!number(p.body, 0.3, 0.7) || !number(p.release, 0.1, 0.8) ||
                 p.attack + p.release >= n.duration || !number(p.decay, 0.5, 7) || Math.abs(p.attack + p.decay - n.duration) > 1e-9) fail();
             clean.envelope = { shape: p.shape, attack: p.attack, decay: p.decay, body: p.body, release: p.release };
+            if (input.version >= 19 && p.shape === "chord-strike") {
+              if (p.transient !== 0.022 || clean.production.strikeCutoff === undefined) fail();
+              clean.envelope.transient = p.transient;
+            } else if (p.transient !== undefined) fail();
           }
           if (n.kind === "bell") {
-            if (!Number.isInteger(clean.production.bellProfile) || !Array.isArray(n.fmEnvelope) || n.fmEnvelope.length !== 4) fail();
+            const struck = input.version >= 19 && p.shape === "chord-strike", points = struck ? 5 : 4;
+            if (!Number.isInteger(clean.production.bellProfile) || !Array.isArray(n.fmEnvelope) || n.fmEnvelope.length !== points) fail();
             let previousTime = -1;
             clean.fmEnvelope = n.fmEnvelope.map((point, index) => {
               if (!point || !number(point.time, 0, n.duration) || point.time <= previousTime ||
-                  index === 0 && point.time !== 0 || index === 3 && point.time !== n.duration || !number(point.level, 0.05, 3)) fail();
+                  index === 0 && point.time !== 0 || index === points - 1 && point.time !== n.duration ||
+                  struck && index === 1 && point.time !== 0.028 || !number(point.level, 0.05, struck && index === 0 ? 10 : 3)) fail();
               previousTime = point.time;
               return { time: point.time, level: point.level };
             });
@@ -1529,7 +1721,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, PhraseEnsemble, PHRASE_CHORDS, phraseVoicings, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

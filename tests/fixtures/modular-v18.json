@@ -1,0 +1,460 @@
+{
+  "format": "open-modular",
+  "version": 18,
+  "seed": 42,
+  "tone": 121,
+  "events": [
+    {
+      "id": 1,
+      "time": 0,
+      "seed": 742861404,
+      "performer": "w0",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 114.20879183448491,
+          "duration": 4,
+          "volume": 0.06529962625878397,
+          "tension": 0.12,
+          "instability": 0.04,
+          "production": {
+            "panStart": -0.48,
+            "panEnd": -0.4886797341611236,
+            "brightness": 0.5555806156247854,
+            "roomSend": 0.45999999999999996,
+            "bellProfile": 7
+          },
+          "envelope": {
+            "shape": "chord-strike",
+            "attack": 0.005,
+            "decay": 3.995,
+            "body": 0.5214925191830844,
+            "release": 0.7594777311431244
+          },
+          "fmEnvelope": [
+            {
+              "time": 0,
+              "level": 1.4741741002351048
+            },
+            {
+              "time": 0.8,
+              "level": 0.5988832282205113
+            },
+            {
+              "time": 2.6,
+              "level": 1.0134946939116345
+            },
+            {
+              "time": 4,
+              "level": 0.2764076437940821
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "time": 0,
+      "seed": 1517699672,
+      "performer": "w1",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 135.81790784543415,
+          "duration": 4,
+          "volume": 0.06871444801159668,
+          "tension": 0.12,
+          "instability": 0.04,
+          "production": {
+            "panStart": 0.48,
+            "panEnd": 0.4936320536676794,
+            "brightness": 0.645053901290521,
+            "roomSend": 0.45999999999999996,
+            "bellProfile": 6
+          },
+          "envelope": {
+            "shape": "chord-strike",
+            "attack": 0.005,
+            "decay": 3.995,
+            "body": 0.5010714601259678,
+            "release": 0.7647263194201515
+          },
+          "fmEnvelope": [
+            {
+              "time": 0,
+              "level": 1.7041215923428537
+            },
+            {
+              "time": 0.8,
+              "level": 0.6922993968892842
+            },
+            {
+              "time": 2.6,
+              "level": 1.1715835947357118
+            },
+            {
+              "time": 4,
+              "level": 0.319522798564285
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "time": 0,
+      "seed": 1845950492,
+      "performer": "w2",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 4,
+          "volume": 0.0654907387093408,
+          "tension": 0.12,
+          "instability": 0.04,
+          "production": {
+            "panStart": -0.16,
+            "panEnd": -0.15389915280975403,
+            "brightness": 0.5484138624276966,
+            "roomSend": 0.45999999999999996,
+            "bellProfile": 5
+          },
+          "envelope": {
+            "shape": "chord-strike",
+            "attack": 0.005,
+            "decay": 3.995,
+            "body": 0.3973690776154399,
+            "release": 0.5826088403817267
+          },
+          "fmEnvelope": [
+            {
+              "time": 0,
+              "level": 1.5776208241144196
+            },
+            {
+              "time": 0.8,
+              "level": 1.0208134744269775
+            },
+            {
+              "time": 2.6,
+              "level": 0.3248042873176746
+            },
+            {
+              "time": 4,
+              "level": 0.6496085746353492
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "time": 0,
+      "seed": 495478449,
+      "performer": "w3",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 304.9008940745593,
+          "duration": 4,
+          "volume": 0.06690059920889325,
+          "tension": 0.12,
+          "instability": 0.04,
+          "production": {
+            "panStart": 0.16,
+            "panEnd": 0.1408264661207795,
+            "brightness": 0.5010088896844536,
+            "roomSend": 0.45999999999999996,
+            "bellProfile": 0
+          },
+          "envelope": {
+            "shape": "chord-strike",
+            "attack": 0.005,
+            "decay": 3.995,
+            "body": 0.3773222729563713,
+            "release": 0.6732815422117711
+          },
+          "fmEnvelope": [
+            {
+              "time": 0,
+              "level": 1.4042049381788817
+            },
+            {
+              "time": 0.8,
+              "level": 0.3510512345447204
+            },
+            {
+              "time": 2.6,
+              "level": 0.802402821816504
+            },
+            {
+              "time": 4,
+              "level": 1.2537544090882875
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "time": 0,
+      "seed": 3029100843,
+      "performer": "w0",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bass",
+          "freq": 60.5,
+          "duration": 4,
+          "volume": 0.09,
+          "tension": 0,
+          "instability": 0,
+          "production": {
+            "panStart": 0,
+            "panEnd": 0,
+            "brightness": 0.2,
+            "roomSend": 0.25
+          },
+          "envelope": {
+            "shape": "bass-block",
+            "attack": 0.025,
+            "decay": 3.975,
+            "body": 0.65,
+            "release": 0.6003331794170663
+          }
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "time": 4,
+      "seed": 2100322540,
+      "performer": "w0",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 114.20879183448491,
+          "duration": 4,
+          "volume": 0.07108685492363293,
+          "tension": 0.12,
+          "instability": 0.04,
+          "production": {
+            "panStart": -0.48,
+            "panEnd": -0.4619726536888629,
+            "brightness": 0.4566118769347668,
+            "roomSend": 0.45999999999999996,
+            "bellProfile": 7
+          },
+          "envelope": {
+            "shape": "chord-strike",
+            "attack": 0.005,
+            "decay": 3.995,
+            "body": 0.47009699321351944,
+            "release": 0.6293054605019279
+          },
+          "fmEnvelope": [
+            {
+              "time": 0,
+              "level": 1.6206411999464034
+            },
+            {
+              "time": 0.8,
+              "level": 0.6583854874782264
+            },
+            {
+              "time": 2.6,
+              "level": 1.1141908249631525
+            },
+            {
+              "time": 4,
+              "level": 0.30387022498995064
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "time": 4,
+      "seed": 3729667913,
+      "performer": "w1",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 152.45044703727964,
+          "duration": 4,
+          "volume": 0.06401135791908018,
+          "tension": 0.12,
+          "instability": 0.04,
+          "production": {
+            "panStart": 0.48,
+            "panEnd": 0.49917215119116004,
+            "brightness": 0.6368974212557077,
+            "roomSend": 0.45999999999999996,
+            "bellProfile": 6
+          },
+          "envelope": {
+            "shape": "chord-strike",
+            "attack": 0.005,
+            "decay": 3.995,
+            "body": 0.5318116311449558,
+            "release": 0.6031848462997005
+          },
+          "fmEnvelope": [
+            {
+              "time": 0,
+              "level": 1.5890761698875575
+            },
+            {
+              "time": 0.8,
+              "level": 1.0282257569860667
+            },
+            {
+              "time": 2.6,
+              "level": 0.327162740859203
+            },
+            {
+              "time": 4,
+              "level": 0.654325481718406
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 8,
+      "time": 4,
+      "seed": 1251100253,
+      "performer": "w2",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 181.29515630207845,
+          "duration": 4,
+          "volume": 0.06623910952999722,
+          "tension": 0.12,
+          "instability": 0.04,
+          "production": {
+            "panStart": -0.16,
+            "panEnd": -0.14332704135216773,
+            "brightness": 0.5083743226714432,
+            "roomSend": 0.45999999999999996,
+            "bellProfile": 5
+          },
+          "envelope": {
+            "shape": "chord-strike",
+            "attack": 0.005,
+            "decay": 3.995,
+            "body": 0.35850360384210944,
+            "release": 0.7527058347593993
+          },
+          "fmEnvelope": [
+            {
+              "time": 0,
+              "level": 1.657345553250052
+            },
+            {
+              "time": 0.8,
+              "level": 1.072400063867681
+            },
+            {
+              "time": 2.6,
+              "level": 0.3412182021397166
+            },
+            {
+              "time": 4,
+              "level": 0.6824364042794332
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "time": 4,
+      "seed": 2905612026,
+      "performer": "w3",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bell",
+          "freq": 271.6358156908683,
+          "duration": 4,
+          "volume": 0.06757426788331941,
+          "tension": 0.12,
+          "instability": 0.04,
+          "production": {
+            "panStart": 0.16,
+            "panEnd": 0.16684462770819664,
+            "brightness": 0.4622476016171277,
+            "roomSend": 0.45999999999999996,
+            "bellProfile": 0
+          },
+          "envelope": {
+            "shape": "chord-strike",
+            "attack": 0.005,
+            "decay": 3.995,
+            "body": 0.44378793048672377,
+            "release": 0.751047552342061
+          },
+          "fmEnvelope": [
+            {
+              "time": 0,
+              "level": 1.4446615220699457
+            },
+            {
+              "time": 0.8,
+              "level": 0.3611653805174864
+            },
+            {
+              "time": 2.6,
+              "level": 0.8255208697542549
+            },
+            {
+              "time": 4,
+              "level": 1.2898763589910232
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "time": 4,
+      "seed": 1009250249,
+      "performer": "w0",
+      "ending": false,
+      "notes": [
+        {
+          "kind": "bass",
+          "freq": 60.5,
+          "duration": 4,
+          "volume": 0.09,
+          "tension": 0,
+          "instability": 0,
+          "production": {
+            "panStart": 0,
+            "panEnd": 0,
+            "brightness": 0.2,
+            "roomSend": 0.25
+          },
+          "envelope": {
+            "shape": "bass-block",
+            "attack": 0.025,
+            "decay": 3.975,
+            "body": 0.65,
+            "release": 0.5978467039065436
+          }
+        }
+      ]
+    }
+  ]
+}
