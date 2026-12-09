@@ -1475,6 +1475,10 @@
       const distance = n => Math.min(pc(n - stage.top), pc(stage.top - n));
       const nearest = Math.min(...topPCs.map(distance));
       options = options.filter(n => distance(pc(n.at(-1))) === nearest);
+      if (stage.role === "arrival" && this.homeVoicing?.length === players.length) {
+        const changed = options.filter(notes => notes.some((n, i) => n !== this.homeVoicing[i]));
+        if (changed.length) options = changed;
+      }
       const scored = options.map(notes => {
         let cost = notes.reduce((sum, n, i) => sum + Math.abs(n - (players[i].lastSemi ?? this.previousVoicing[i] ?? (-2 + i * 5))), 0);
         cost += 3 * Math.abs(notes.at(-1) - (this.topSemi ?? 10));
