@@ -404,10 +404,12 @@ test('each bell has a brighter short strike without adding a separate click voic
  for(const e of previous.events){const n=e.notes[0];delete n.production.strikeCutoff;delete n.envelope.transient;n.envelope.attack=.005;n.envelope.decay=1.995;n.fmEnvelope=n.fmEnvelope.slice(1);n.fmEnvelope[0].time=0;}
  const render=async score=>{await open(page,'strike-check');const download=page.waitForEvent('download');await page.evaluate(score=>OpenModularAudio.export(score),score);return fs.readFile(await(await download).path());};
  const now=await render(current),before=await render(previous),rate=now.readUInt32LE(24);
- const edgeEnergy=(wav,time)=>{let energy=0;const start=Math.floor(time*rate),end=start+Math.floor(.06*rate);for(let i=start+1;i<end;i++){const a=wav.readInt16LE(44+i*4),b=wav.readInt16LE(44+(i-1)*4);energy+=(a-b)**2;}return energy;};
- const ratios=events.map(e=>edgeEnergy(now,e.time)/edgeEnergy(before,e.time));
- for(const ratio of ratios)expect(ratio).toBeGreaterThan(2);
+ // Measure the actual strike, before the deliberately quieter body. A
+ // 60 ms window would compare sustain energy as well as onset brightness.
+ const edge=(wav,time)=>{let energy=0,signal=0;const start=Math.floor(time*rate),end=start+Math.floor(.012*rate);for(let i=start+1;i<end;i++){const a=wav.readInt16LE(44+i*4),b=wav.readInt16LE(44+(i-1)*4);energy+=(a-b)**2;signal+=a*a;}return {energy,signal};};
+ const metrics=events.map(e=>{const a=edge(now,e.time),b=edge(before,e.time);return {edgeRatio:a.energy/b.energy,brightnessRatio:(a.energy/a.signal)/(b.energy/b.signal)};});
+ for(const m of metrics){expect(m.edgeRatio).toBeGreaterThan(2);expect(m.brightnessRatio).toBeGreaterThan(2);}
  let peak=0;for(let i=44;i<now.length;i+=2)peak=Math.max(peak,Math.abs(now.readInt16LE(i)));expect(peak).toBeLessThan(32767);
  expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
- console.log('Strike first-difference energy ratios',ratios,'peak',peak);
+ console.log('Strike onset comparison',metrics,'peak',peak);
 });
