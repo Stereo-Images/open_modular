@@ -53,7 +53,7 @@
     function configure(join = false) { post({ type: "configure", length: $("modularLength").value, available: !replaying, join }); }
     function stop(text = "Stopped.") {
       revision++;
-      if (joined || joining || ensemble.audioHost === id) post({ type: "leave" });
+      if (joined || joining || ensemble.audioHost === id) post({ type: "leave", reason: text });
       joined = joining = replaying = startingAudio = false;
       audio?.stop();
       if (ready) configure();
@@ -253,8 +253,10 @@
     }, 1000);
     function dispose() {
       if (disposed) return;
-      stop();
+      revision++;
       post({ type: "disconnect" });
+      joined = joining = replaying = startingAudio = false;
+      audio?.stop();
       disposed = true;
       clearInterval(heartbeat);
       worker?.port.close();

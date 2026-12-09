@@ -13,6 +13,9 @@ function state() {
     notes: ensemble?.events.filter(e => e.at <= clock()).length || 0 };
 }
 function stopGroup(reason = "Ensemble stopped.") {
+  // Audio Stop cancels the lookahead too. A subsequently saved score must
+  // not include boundaries that had been queued but were never heard.
+  if (ensemble) ensemble.events = ensemble.events.filter(e => e.at <= clock());
   for (const id of ensemble?.members.keys() || []) ensemble.leave(id, clock());
   host = null;
   broadcast({ type: "groupStopped", reason }); broadcast(state());
@@ -52,7 +55,7 @@ self.onconnect = ({ ports: [port] }) => {
         }
         case "stop": stopGroup(); break;
         case "leave":
-          if (client.id === host) stopGroup("The audio window stopped. Press Play to start again.");
+          if (client.id === host) stopGroup(typeof data.reason === "string" ? data.reason : "The audio window stopped. Press Play to start again.");
           else { ensemble?.leave(client.id, now); send(client, { type: "left", reason: "Stopped" }); broadcast(state()); }
           break;
         case "disconnect": disconnect(client, now); broadcast(state()); break;

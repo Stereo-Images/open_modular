@@ -380,4 +380,9 @@ test('one Play starts configured windows, one host emits batches, and host loss 
   assert.ok(c.messages.some(n=>n.type==='groupStopped'&&n.reason.includes('paused')));
   c.send({type:'ping'}); now=32; tick();
   assert.equal(c.messages.filter(n=>n.type==='state').at(-1).members.length,0);
+  c.send({type:'play',tone:121,seed:42});
+  now=33.2; c.send({type:'ping'}); tick(); // first block at 34.5 is queued
+  assert.ok(c.messages.filter(n=>n.type==='events').at(-1).events.every(e=>e.at>now));
+  c.send({type:'stop'}); now=40; c.send({type:'score',request:1});
+  assert.equal(c.messages.filter(n=>n.type==='score').at(-1).score.events.length,0);
 });
