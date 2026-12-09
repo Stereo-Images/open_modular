@@ -1,6 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto');
+const fs=require('node:fs'),vm=require('node:vm');
+const {execFileSync}=require('node:child_process');
 const core=require('../modular-core');
 const pc=n=>((Math.round(n)%12)+12)%12;
 function make(seed=42,count=4,tone=121,length='infinite'){
@@ -76,7 +77,13 @@ test('late joins, mixed endings and a stalled scheduler stay on future shared bo
 });
 test('format-18 planner and recorded notes remain unchanged',()=>{
  const e=new core.BlockEnsemble({seed:42,tone:121,now:0});for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'infinite',now:0});run(e,300);
- assert.equal(crypto.createHash('sha256').update(JSON.stringify(e.events)).digest('hex'),'ff62ee410b3c8024bfcde6285f01bc0588bb9ab92faa1857feed11ec845fb863');
+ // Compare both planners in this runtime: Math.pow's last bits can differ
+ // across Node/browser versions, so a raw JSON digest is not portable.
+ const scope={module:{exports:{}}};
+ vm.runInNewContext(execFileSync('git',['show','1c27f1bb0f2c98aab690ed3dc4157b9354595c7b:modular-core.js'],{cwd:require('node:path').join(__dirname,'..'),encoding:'utf8'}),scope);
+ const previous=new scope.module.exports.BlockEnsemble({seed:42,tone:121,now:0});
+ for(let i=0;i<4;i++)previous.join('w'+i,{seed:81+i*136,length:'infinite',now:0});run(previous,300);
+ assert.equal(JSON.stringify(e.events),JSON.stringify(previous.events));
  const old=require('./fixtures/modular-v18.json');assert.deepEqual(core.validateScore(old),old);assert.equal(e.snapshot(300).version,18);
 });
 test('a late longer-running window resumes phrases after a closing passage has begun',()=>{
