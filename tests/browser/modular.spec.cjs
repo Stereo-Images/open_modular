@@ -358,10 +358,10 @@ for (const version of [16,17]) test(`clear upper bells export with preserved sou
   expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
 });
 
-test('synchronized blocks export evolving stereo audio reproducibly with complete quiet tails',async({page})=>{
+test('staggered blocks export evolving stereo audio reproducibly with complete quiet tails',async({page})=>{
  test.setTimeout(120000);
- const {PhraseEnsemble}=require('../../modular-core');
- const e=new PhraseEnsemble({seed:42,tone:121,now:0});
+ const {StaggeredEnsemble}=require('../../modular-core');
+ const e=new StaggeredEnsemble({seed:42,tone:121,now:0});
  for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'infinite',now:0});
  for(let tick=0;tick<150;tick++)e.plan(tick/5);
  const score=validateScore(e.snapshot(30));

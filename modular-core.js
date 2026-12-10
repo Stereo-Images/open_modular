@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 19;
+  const VERSION = 20;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -1586,6 +1586,71 @@
       this.stageBlocks++; this.blockIndex++; this.nextAt = at + duration; this.lastPlannedAt = at;
       return events;
     }
+    snapshot(now) { return { ...super.snapshot(now), version: 19 }; }
+  }
+
+  // Entrances have their own stream: changing articulation cannot redraw harmony.
+  class StaggeredEnsemble extends PhraseEnsemble {
+    constructor(options) {
+      super(options);
+      this.entranceRng = random(this.seed ^ 0x454E5452);
+      this.previousBells = [];
+    }
+    exportRecipe() { return { ...super.exportRecipe(), planner: "staggered" }; }
+    makeBlock(at) {
+      let events = super.makeBlock(at);
+      if (!events.length) return events;
+      const bells = events.filter(e => e.notes[0].kind === "bell");
+      const prior = this.previousBells;
+      this.previousBells = bells.map(e => ({ performer: e.performer, freq: e.notes[0].freq, room: e.notes[0].production.roomSend }));
+      const first = events[0], duration = first.blockDuration;
+      // Keep brief blocks and exposed chromatic resolutions clearly articulated.
+      if (!first.block || first.motion !== "chord" || bells.length < 2 || duration < 3 ||
+          ["prepare", "borrowed", "resolution"].includes(first.role) || this.entranceRng() >= 0.70) return events;
+      const spread = 0.5 + this.entranceRng() * Math.min(1.5, duration - 2);
+      let mode = ["bass-first", "bass-last", "common-ring"][Math.floor(this.entranceRng() * 3)];
+      const bass = events.find(e => e.notes[0].kind === "bass");
+      if (mode === "common-ring") {
+        const carried = bells.length >= 3 && bells.find(e => prior.some(p => p.performer === e.performer && p.freq === e.notes[0].freq && p.room >= 0.3));
+        if (carried) {
+          // Let an already ringing common tone cross the boundary in the room;
+          // do not fake a tie with a second strike or rewrite dispatched audio.
+          events = events.filter(e => e !== carried);
+          this.members.get(carried.performer).active = false;
+          this.previousBells = this.previousBells.filter(p => p.performer !== carried.performer);
+        } else mode = bass ? "bass-last" : "bass-first";
+      }
+      const entering = events.filter(e => e.notes[0].kind === "bell");
+      const delays = new Map();
+      entering.forEach((e, i) => delays.set(e, mode === "bass-first" && bass
+        ? spread * (i + 1) / entering.length
+        : spread * i / Math.max(1, entering.length - (mode === "bass-last" && bass ? 0 : 1))));
+      if (bass) delays.set(bass, mode === "bass-last" ? spread : 0);
+      for (const event of events) {
+        const delay = delays.get(event) || 0;
+        event.entrance = mode; event.blockAt = at; event.at += delay;
+        for (const note of event.notes) {
+          const oldDuration = note.duration;
+          note.duration = duration - delay;
+          const env = note.envelope;
+          if (note.kind === "organ") env.hold = note.duration - env.attack - env.decay;
+          else {
+            if (env.shape === "chord-swell" && note.duration < 4) {
+              // A late entrant needs a clear strike and enough time to settle.
+              env.shape = "chord-strike"; env.attack = 0.0015; env.transient = 0.022;
+              note.production.strikeCutoff = 5200;
+              note.fmEnvelope = [{ time: 0, level: 9 }, { time: 0.028, level: note.fmEnvelope[0].level }, ...note.fmEnvelope.slice(1)];
+            } else if (env.shape === "chord-swell") env.attack = Math.min(env.attack, note.duration * 0.48);
+            env.decay = note.duration - env.attack;
+            env.release = Math.min(env.release, note.duration * 0.2);
+          }
+          if (note.fmEnvelope) for (const point of note.fmEnvelope)
+            if (point.time > 0.028) point.time *= note.duration / oldDuration;
+          if (note.fmEnvelope) note.fmEnvelope[note.fmEnvelope.length - 1].time = note.duration;
+        }
+      }
+      return events.sort((a, b) => a.at - b.at || a.id - b.id);
+    }
     snapshot(now) { return { ...super.snapshot(now), version: VERSION }; }
   }
 
@@ -1604,7 +1669,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -1721,7 +1786,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, PhraseEnsemble, PHRASE_CHORDS, phraseVoicings, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, PhraseEnsemble, StaggeredEnsemble, PHRASE_CHORDS, phraseVoicings, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

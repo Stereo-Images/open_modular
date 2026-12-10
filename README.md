@@ -29,6 +29,8 @@ Use the same desktop browser, browser profile, and website for all windows. The 
 
 Struck bells have a **1.5 ms attack**, followed by a brief bright edge that settles into the body in about **24 ms**. The bell’s own FM overtones are emphasized for 28 ms, and its filter returns from 5.2 kHz to its individual tone within 35 ms. This makes the strike more audible without adding another instrument. There is **no separate click or metronome sound**. In occasional blocks of at least four seconds, one voice swells in behind the struck voices; the highest voice still articulates the boundary. A swell starts inside the same planned block and reaches its peak before that block ends.
 
+About 70% of eligible chord changes unfold over **0.5–2 seconds**, while the other 30% enter together: bass first, bass last, or a common bell’s existing reverberant ring continuing while the other bells enter. The common ring is not retriggered or artificially extended. One- and two-second blocks, the opening, and exposed chromatic resolutions stay synchronized. Delayed notes finish at the original block boundary, leaving their room tails intact. Entrance timing has its own seeded stream and is identical in live playback, score replay, and full export.
+
 After the onset, the bells retain a sustained body and release smoothly into the next boundary. The dry notes end at that boundary; convolution tails continue independently. The new planner replaces independent rests, tail handoffs, and asynchronously arriving bass with collective entrances. It does not cut or reset the room at chord changes.
 
 Harmony develops in short phrases with a home, a departure, and a return or an open ending. A seeded four-note upper gesture recurs over different harmonies: for example, E–F–E–D or G–A–G–F when described in C. These examples transpose with the root tuning. A harmony can occupy several blocks, allowing inner revoicings and FM changes without a new chord at every attack. Arrivals tend toward 5–7-second blocks; other revoicings can be as short as one second. Finite performances move back toward home for their final blocks.
@@ -57,7 +59,7 @@ Keep the **JSON** to reproduce a performance. An ensemble seed alone does not de
 
 Full exports produce 16-bit stereo WAV at 44.1 kHz. Infinite export generates about 29½ minutes of chord entries, then the full final room tail, for roughly 30 minutes total. Long targets exceeding that entry limit are capped for export. Rendering finishes the complete room before removing only final padding below −80 dBFS, retaining two seconds beyond the last above-threshold sample and at least two seconds beyond the dry notes. Interior gaps are never trimmed. Long exports require substantial memory.
 
-New performances use **score format 19**; the project remains **v0.1.0**. Saved formats 1–18 retain their recorded pitches, timing, envelopes, and rendering behavior. The previous block and handoff planners remain available internally for their historical recipes; its design is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
+New performances use **score format 20**; the project remains **v0.1.0**. Saved formats 1–19 retain their recorded pitches, timing, envelopes, and rendering behavior. The previous block and handoff planners remain available internally for their historical recipes; its design is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
 
 ## Running locally
 
