@@ -1,3 +1,7 @@
+# Experimental luminous arrangement
+
+This branch runs score format 27 with held upper bells, delayed compatible bass, and native procedural percussion. See [the parameter table and harmonic pivot rules](docs/luminous-percussion.md). The description below documents the previous format-26 arrangement, retained for saved scores.
+
 # Open Modular
 
 **v0.1.0 · Development release**

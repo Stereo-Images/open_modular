@@ -49,7 +49,7 @@ async function open(page, room) {
 }
 async function scoreControls(page) { await page.locator('.modular-scores').evaluate(e => e.open = true); }
 
-test('one Play synchronizes one lead bell and three independent organ voices', async ({ context }) => {
+test('one Play synchronizes four distinct held upper bells', async ({ context }) => {
   const pages=[];
   for(let i=0;i<4;i++){const page=await context.newPage();await open(page,'shared-attacks');pages.push(page);}
   for(const page of pages) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
@@ -66,14 +66,14 @@ test('one Play synchronizes one lead bell and three independent organ voices', a
     const recording=p.edges.filter(e=>e.destination.stream?.getAudioTracks);
     return {bells,organs,upper,first,outputs:direct.length,recording:recording.length,sharedMix:direct[0].source===recording[0].source};
   });
-  expect(result.bells).toHaveLength(1);
-  expect(result.organs).toHaveLength(3);
+  expect(result.bells).toHaveLength(4);
+  expect(result.organs).toHaveLength(0);
   expect(new Set(result.upper.map(e=>e.at)).size).toBe(1);
   expect(new Set(result.upper.map(e=>e.notes[0].production.bellProfile ?? e.notes[0].production.organProfile)).size).toBe(4);
   expect(new Set(result.upper.map(e=>e.notes[0].production.panStart)).size).toBe(4);
   expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
   for(const e of result.bells)expect(e.notes[0].envelope.attack).toBe(0.005);
-  expect(result.first).toHaveLength(24); // Four bell oscillators, eighteen organ harmonics and two bass oscillators.
+  expect(result.first).toHaveLength(16); // Four independently voiced FM bells; bass enters later.
   expect(result.outputs).toBe(1);expect(result.recording).toBe(1);expect(result.sharedMix).toBe(true);
   for(const page of pages.slice(1)) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
   await expect(pages[0].locator('#audioHostStatus')).toContainText('Keep it open');
@@ -146,7 +146,7 @@ test('player lengths stay independent and non-host windows can leave or join at 
   expect(state.members.map(m=>m.length)).toEqual(['short','long','infinite']);
   await second.close();await expect(third.locator('#ensembleStatus')).toHaveText('2 voices · 121 Hz');
   const count=await page.evaluate(()=>modularProbe.starts.length);
-  await expect.poll(()=>page.evaluate(()=>modularProbe.starts.length),{timeout:12000}).toBeGreaterThan(count);
+  await expect.poll(()=>page.evaluate(()=>modularProbe.starts.length),{timeout:40000}).toBeGreaterThan(count);
   const fourth=await context.newPage();await fourth.goto('/modular.html?room=trio');
   await expect(fourth.locator('#ensembleStatus')).toHaveText('3 voices · 121 Hz');
   await expect(fourth.locator('#modularLength')).toHaveValue('short');
@@ -253,11 +253,11 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(26);
+  expect(score.version).toBe(27);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(4);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
-  for (const kind of ['bell', 'organ', 'bass']) expect(kinds.has(kind)).toBe(true);
-  for (const kind of kinds) expect(['bell', 'organ', 'bass']).toContain(kind);
+  for (const kind of ['bell', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
+  for (const kind of kinds) expect(['bell', 'bass', 'kick', 'hat']).toContain(kind);
   // The final figure leaves a breath while the accompaniment finishes its hold.
   expect(Math.max(...score.events.map(e => e.time + e.notes[0].duration))).toBeGreaterThanOrEqual(89.9);
   let last, repeated = 0;

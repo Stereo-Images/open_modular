@@ -2010,3 +2010,14 @@ test('browsers without offline suspension export the same complete phrase score 
  for(const c of[upfront,ctx])c.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));
  await Promise.all([a,b]);
 });
+
+test('native hat choke affects every ringing open hat and kit exports deterministically',async()=>{
+ const h=modularAudioHarness();const notes=[{kind:'hat',duration:.3,velocity:.8,open:true,choke:.012,pan:.2,cutoff:7500},{kind:'hat',duration:.3,velocity:.25,open:true,choke:.012,pan:.2,cutoff:7500},{kind:'hat',duration:.06,velocity:.9,open:false,choke:.012,pan:.2,cutoff:7500},{kind:'kick',duration:.25,velocity:.35,open:false,choke:.012,pan:0,cutoff:150}];
+ const score={format:'open-modular',version:27,seed:42,tone:121,events:notes.map((n,i)=>({time:i*.04,seed:81+i,performer:'w0',notes:[n]}))};
+ const p=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+ const choked=ctx.nodes.filter(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='cancel'&&e[1]===.08));assert.equal(choked.length,2);
+ assert.ok(choked.every(n=>n.gain.events.some(e=>e[0]==='exp'&&e[1]===.0001&&Math.abs(e[2]-.092)<1e-8)));
+ assert.equal(ctx.nodes.filter(n=>n.kind==='oscillator'&&n.type==='square').length,18);
+ assert.ok(ctx.nodes.some(n=>n.kind==='filter'&&n.frequency.value===150));
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await p;
+});
