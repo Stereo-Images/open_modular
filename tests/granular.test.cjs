@@ -58,7 +58,7 @@ test('the approved cloud uses bounded irregular, reversed, overlapping fragments
   const approved=core.granularPlan(42);
   assert.equal(approved.length,271);assert.equal(approved.filter(g=>g.reverse).length,67);
 });
-test('current exports, captures and polling agree; saved sources survive without earlier score entries',()=>{
+test('historical granular exports, captures and polling agree; saved sources survive without earlier score entries',()=>{
   for(const length of ['short','long','infinite']){
     const e=make(1,4,length),recipe=e.exportRecipe(),score=generate(recipe);
     assert.equal(score.version,24);assert.equal(recipe.planner,'granular-lead-organ');
