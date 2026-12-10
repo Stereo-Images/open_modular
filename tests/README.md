@@ -1,6 +1,6 @@
 # Current main-player checks
 
-Format 29 selects a stable 78–104 BPM tempo from the performance seed and preserves historical format-28 recipes exactly. The arrangement preserves the format-23 bell and organ events exactly, with selected compatible delayed bass pivots while adding a seeded intermittent kit. Tests check quarter-note spacing, complete Short/Long/Infinite recipes, polling independence, live four-window orchestration, and full WAV export/save/reload/re-export. Historical format checks below remain in the suite.
+Format 30 changes only the drum synthesis to 808-style kick and closed/open hats. Regression checks preserve all pitched events and kit attack times, verify full recipes and seed tempos, and exercise real offline rendering, choking, synced delay, and the dry kit exit. Saved format-29 recipes keep their sound. Format 29 selects a stable 78–104 BPM tempo from the performance seed and preserves historical format-28 recipes exactly. The arrangement preserves the format-23 bell and organ events exactly, with selected compatible delayed bass pivots while adding a seeded intermittent kit. Tests check quarter-note spacing, complete Short/Long/Infinite recipes, polling independence, live four-window orchestration, and full WAV export/save/reload/re-export. Historical format checks below remain in the suite.
 
 # Engineering checks
 

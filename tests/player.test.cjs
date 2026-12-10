@@ -2032,3 +2032,22 @@ test('format-28 hats have quiet stereo taps and a coordinated stop closes their 
  for(const level of[.06,.03]){const gain=ctx.nodes.find(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='set'&&e[1]===level&&e[2]===0));assert.ok(gain);assert.ok(gain.gain.events.some(e=>e[0]==='ramp'&&e[1]===.0001&&Math.abs(e[2]-.085)<1e-8));}
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
 });
+
+test('808 hats share a metallic bank and choke, with a rounded kick and seeded delay clock',async()=>{
+ const h=modularAudioHarness(),score={format:'open-modular',version:30,seed:42,tone:121,events:[
+ {time:0,seed:81,performer:'w0',notes:[{kind:'hat',bpm:92,duration:.2,velocity:.9,accentGain:2.5,open:true,choke:.012,pan:.2,cutoff:12000}]},
+ {time:.08,seed:82,performer:'w0',notes:[{kind:'hat',bpm:92,duration:.05,velocity:.2,accentGain:1,open:false,choke:.012,pan:.2,cutoff:10000}]},
+ {time:.12,seed:83,performer:'w0',notes:[{kind:'kick',bpm:92,duration:.42,velocity:.58,open:false,choke:.012,pan:0,cutoff:180}]}]};
+ const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+ const squares=ctx.nodes.filter(n=>n.kind==='oscillator'&&n.type==='square');
+ assert.deepEqual(squares.map(n=>n.frequency.value),[205,304,370,523,541,800,205,304,370,523,541,800]);
+ assert.equal(ctx.nodes.filter(n=>n.kind==='bufferSource'&&n.startTime!==undefined).length,0);
+ assert.equal(ctx.nodes.filter(n=>n.kind==='filter'&&n.type==='bandpass'&&n.frequency.value===10000).length,2);
+ const choked=ctx.nodes.filter(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='cancel'&&e[1]===.08));
+ assert.equal(choked.length,1);assert.ok(choked[0].gain.events.some(e=>e[0]==='exp'&&Math.abs(e[2]-.092)<1e-8));
+ const kick=ctx.nodes.find(n=>n.kind==='oscillator'&&n.type==='sine'&&n.startTime===.12);
+ assert.ok(kick);assert.deepEqual(kick.frequency.events.map(e=>e.slice(0,2)),[['set',150],['exp',58],['exp',48]]);
+ assert.ok(Math.abs(kick.stopTime-.54)<1e-8);
+ for(const seconds of[30/92,60/92])assert.ok(ctx.nodes.some(n=>n.kind==='delay'&&n.delayTime.value===seconds));
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+});

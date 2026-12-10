@@ -1543,14 +1543,21 @@
     const end=time+note.duration, amp=own(ctx.createGain()), filter=own(ctx.createBiquadFilter());
     const pan=own(ctx.createStereoPanner());pan.pan.value=note.pan;
     filter.type='lowpass';filter.frequency.value=note.cutoff;filter.Q.value=.5;
-    const peak=(note.kind==='kick'?.028:.018)*note.velocity*(note.windowGain??1)*(note.accentGain??1);
+    const peak=(note.kind==='kick'?(note.kit808?.032:.028):.018)*note.velocity*(note.windowGain??1)*(note.accentGain??1);
     kitGains.set(ctx,[...(kitGains.get(ctx)||[]).filter(n=>n.end>time),{gain:amp.gain,time,peak,end}]);
     amp.gain.setValueAtTime(.0001,time);amp.gain.linearRampToValueAtTime(peak,time+.0015);
     amp.gain.exponentialRampToValueAtTime(.0001,end);
     filter.connect(amp);amp.connect(pan);pan.connect(destination);
     if(note.kind==='kick') {
       const osc=own(ctx.createOscillator());osc.type='sine';
-      osc.frequency.setValueAtTime(76,time);osc.frequency.exponentialRampToValueAtTime(44,time+.035);
+      if(note.kit808){
+        // A short excitation falls into a longer, rounded sine body.
+        osc.frequency.setValueAtTime(150,time);
+        osc.frequency.exponentialRampToValueAtTime(58,time+.012);
+        osc.frequency.exponentialRampToValueAtTime(48,time+.045);
+      } else {
+        osc.frequency.setValueAtTime(76,time);osc.frequency.exponentialRampToValueAtTime(44,time+.035);
+      }
       osc.connect(filter);osc.start(time);osc.stop(end);
     } else {
       let ringing=(openHats.get(ctx)||[]).filter(h=>h.end>time);
@@ -1564,15 +1571,22 @@
         ringing=[];
       } else ringing.push({gain:amp.gain,time,peak,end});
       openHats.set(ctx,ringing);
-      const high=own(ctx.createBiquadFilter());high.type='highpass';high.frequency.value=3400;high.Q.value=.6;high.connect(filter);
-      const mix=own(ctx.createGain());mix.gain.value=.13;mix.connect(high);
-      for(const ratio of [1,1.342,1.781,2.113,2.537,2.913]){
-        const o=own(ctx.createOscillator());o.type='square';o.frequency.value=2053*ratio;o.connect(mix);o.start(time);o.stop(end);
+      const high=own(ctx.createBiquadFilter());high.type='highpass';high.frequency.value=note.kit808?7000:3400;high.Q.value=.6;high.connect(filter);
+      const mix=own(ctx.createGain());mix.gain.value=note.kit808?.65:.13;
+      if(note.kit808){
+        const band=own(ctx.createBiquadFilter());band.type='bandpass';band.frequency.value=10000;band.Q.value=.65;
+        mix.connect(band);band.connect(high);
+      } else mix.connect(high);
+      const frequencies=note.kit808?[205,304,370,523,541,800]:[1,1.342,1.781,2.113,2.537,2.913].map(r=>2053*r);
+      for(const frequency of frequencies){
+        const o=own(ctx.createOscillator());o.type='square';o.frequency.value=frequency;o.connect(mix);o.start(time);o.stop(end);
       }
-      const noise=own(ctx.createBufferSource()),buffer=ctx.createBuffer(1,Math.ceil(note.duration*ctx.sampleRate),ctx.sampleRate);
-      const data=buffer.getChannelData(0),rng=mulberry32(note.noiseSeed);
-      for(let i=0;i<data.length;i++)data[i]=(rng()*2-1)*.35;
-      noise.buffer=buffer;noise.connect(high);noise.start(time);noise.stop(end);
+      if(!note.kit808){
+        const noise=own(ctx.createBufferSource()),buffer=ctx.createBuffer(1,Math.ceil(note.duration*ctx.sampleRate),ctx.sampleRate);
+        const data=buffer.getChannelData(0),rng=mulberry32(note.noiseSeed);
+        for(let i=0;i<data.length;i++)data[i]=(rng()*2-1)*.35;
+        noise.buffer=buffer;noise.connect(high);noise.start(time);noise.stop(end);
+      }
       // A 5% tight, low-passed reflection, before the common choke envelope.
       const delay=own(ctx.createDelay(.1)),room=own(ctx.createGain()),lp=own(ctx.createBiquadFilter());
       delay.delayTime.value=.029;room.gain.value=.05;lp.type='lowpass';lp.frequency.value=5500;
@@ -2004,7 +2018,7 @@
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
-        if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") return {...note,time,noiseSeed:event.seed,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
+        if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") return {...note,time,noiseSeed:event.seed,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
           grains: window.OpenModular.granularPlan(event.seed, note.sources.length),
           sources: note.sources.map(source => planEvent({ seed: source.seed, notes: [source.note] }, 0, 23).notes[0]) };

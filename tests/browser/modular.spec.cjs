@@ -253,7 +253,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(29);
+  expect(score.version).toBe(30);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(4);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
@@ -621,10 +621,10 @@ test('granular scores replay and export reproducible stereo clouds with quiet co
   console.log('Granular WAV',{duration,dryEnd,peak,maxDifference:error,endpoint});
 });
 
-test('native kit stop silences an accented open hat and kick without a room tail',async({page})=>{
- const score={format:'open-modular',version:28,seed:42,tone:121,events:[
- {time:1,seed:81,performer:'w0',notes:[{kind:'hat',duration:.2,velocity:.9,accentGain:2.5,open:true,choke:.012,pan:.2,cutoff:11000}]},
- {time:1,seed:82,performer:'w0',notes:[{kind:'kick',duration:.25,velocity:.58,open:false,choke:.012,pan:0,cutoff:160}]},
+for(const version of[28,30])test(`native format-${version} kit stop silences an accented open hat and kick without a room tail`,async({page})=>{
+ const score={format:'open-modular',version,seed:42,tone:121,events:[
+ {time:1,seed:81,performer:'w0',notes:[{kind:'hat',bpm:92,duration:.2,velocity:.9,accentGain:2.5,open:true,choke:.012,pan:.2,cutoff:version===30?12000:11000}]},
+ {time:1,seed:82,performer:'w0',notes:[{kind:'kick',bpm:92,duration:version===30?.42:.25,velocity:.58,open:false,choke:.012,pan:0,cutoff:version===30?180:160}]},
  {time:1.06,seed:0,performer:'w0',notes:[{kind:'kit-stop',duration:.005}]}]};
  await open(page,'native-kit-cut');const download=page.waitForEvent('download');await page.evaluate(s=>OpenModularAudio.export(s),score);const wav=await fs.readFile(await(await download).path());const sr=wav.readUInt32LE(24);let peak=0,after=0;
  for(let i=44;i<wav.length;i+=2){const v=Math.abs(wav.readInt16LE(i));peak=Math.max(peak,v);if((i-44)/(4*sr)>1.08)after=Math.max(after,v);}

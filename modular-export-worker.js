@@ -1,19 +1,20 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-39");
+importScripts("modular-core.js?v=modular-40");
 self.onmessage = ({ data }) => {
   try {
     // Historical handoffs reserve a closing minute; blocks reserve the final room tail.
     const legacy = data.planner === "handoff";
     const leadOrgan = data.planner === "lead-organ";
     const scaleLead = data.planner === "scale-lead-organ";
+    const kit808 = data.planner === "808-kit";
     const seededTempo = data.planner === "seed-tempo-kit";
     const steady = data.planner === "original-steady-kit";
     const luminous = data.planner === "luminous-kit";
     const rich = data.planner === "rich-phrases";
     const remembering = data.planner === "remembering-phrases";
     const granular = data.planner === "granular-lead-organ";
-    const Planner = seededTempo ? OpenModular.SeedTempoKitEnsemble : steady ? OpenModular.SteadyKitEnsemble : luminous ? OpenModular.LuminousEnsemble : rich ? OpenModular.RichPhraseEnsemble : remembering ? OpenModular.RememberingEnsemble : granular ? OpenModular.GranularLeadOrganEnsemble : scaleLead ? OpenModular.ScaleLeadOrganEnsemble : leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
+    const Planner = kit808 ? OpenModular.TR808KitEnsemble : seededTempo ? OpenModular.SeedTempoKitEnsemble : steady ? OpenModular.SteadyKitEnsemble : luminous ? OpenModular.LuminousEnsemble : rich ? OpenModular.RichPhraseEnsemble : remembering ? OpenModular.RememberingEnsemble : granular ? OpenModular.GranularLeadOrganEnsemble : scaleLead ? OpenModular.ScaleLeadOrganEnsemble : leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
     const ensemble = new Planner({ seed: data.seed, tone: data.tone, now: 0, durationLimit: legacy ? 1740 : 1770 });
     for (const player of data.players) {
       ensemble.join(player.id, { seed: player.seed, length: player.length, now: 0 });
@@ -26,9 +27,9 @@ self.onmessage = ({ data }) => {
     }
     if (!events.length) throw Error("No notes were generated.");
     const included = events.filter(e => e.at <= 1800);
-    if(steady || seededTempo) included.sort((a,b)=>a.at-b.at||a.id-b.id);
+    if(steady || seededTempo || kit808) included.sort((a,b)=>a.at-b.at||a.id-b.id);
     const origin = included[0].at;
-    const score = { format: "open-modular", version: seededTempo ? 29 : steady ? 28 : luminous ? 27 : rich ? 26 : remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
+    const score = { format: "open-modular", version: kit808 ? 30 : seededTempo ? 29 : steady ? 28 : luminous ? 27 : rich ? 26 : remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
       events: included.map(({ at, ...event }) => ({ ...event, time: at - origin })) };
     self.postMessage({ score: OpenModular.validateScore(score) });
   } catch (error) { self.postMessage({ error: error.message }); }
