@@ -49,7 +49,7 @@ async function open(page, room) {
 }
 async function scoreControls(page) { await page.locator('.modular-scores').evaluate(e => e.open = true); }
 
-test('one Play synchronizes four distinct stereo bells through one audible output', async ({ context }) => {
+test('one Play synchronizes one lead bell and three independent organ voices', async ({ context }) => {
   const pages=[];
   for(let i=0;i<4;i++){const page=await context.newPage();await open(page,'shared-attacks');pages.push(page);}
   for(const page of pages) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
@@ -59,18 +59,21 @@ test('one Play synchronizes four distinct stereo bells through one audible outpu
   const result=await pages[0].evaluate(()=>{
     const p=modularProbe,batch=p.messages.find(m=>m.type==='events').events;
     const bells=batch.filter(e=>e.notes[0].kind==='bell');
+    const organs=batch.filter(e=>e.notes[0].kind==='organ');
+    const upper=[...bells,...organs];
     const first=p.starts.filter(n=>Math.abs(n.time-p.starts[0].time)<1e-6);
     const direct=p.edges.filter(e=>e.destination===p.contexts[0].destination);
     const recording=p.edges.filter(e=>e.destination.stream?.getAudioTracks);
-    return {bells,first,outputs:direct.length,recording:recording.length,sharedMix:direct[0].source===recording[0].source};
+    return {bells,organs,upper,first,outputs:direct.length,recording:recording.length,sharedMix:direct[0].source===recording[0].source};
   });
-  expect(result.bells).toHaveLength(4);
-  expect(new Set(result.bells.map(e=>e.at)).size).toBe(1);
-  expect(new Set(result.bells.map(e=>e.notes[0].production.bellProfile)).size).toBe(4);
-  expect(new Set(result.bells.map(e=>e.notes[0].production.panStart)).size).toBe(4);
-  expect(new Set(result.bells.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
+  expect(result.bells).toHaveLength(1);
+  expect(result.organs).toHaveLength(3);
+  expect(new Set(result.upper.map(e=>e.at)).size).toBe(1);
+  expect(new Set(result.upper.map(e=>e.notes[0].production.bellProfile ?? e.notes[0].production.organProfile)).size).toBe(4);
+  expect(new Set(result.upper.map(e=>e.notes[0].production.panStart)).size).toBe(4);
+  expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
   for(const e of result.bells)expect(e.notes[0].envelope.attack).toBe(0.005);
-  expect(result.first).toHaveLength(18); // two FM carriers per bell, plus bass carrier/modulator
+  expect(result.first).toHaveLength(24); // four bell oscillators, eighteen organ harmonics, and two bass oscillators
   expect(result.outputs).toBe(1);expect(result.recording).toBe(1);expect(result.sharedMix).toBe(true);
   for(const page of pages.slice(1)) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
   await expect(pages[0].locator('#audioHostStatus')).toContainText('Keep it open');
@@ -358,10 +361,10 @@ for (const version of [16,17]) test(`clear upper bells export with preserved sou
   expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
 });
 
-test('synchronized blocks export evolving stereo audio reproducibly with complete quiet tails',async({page})=>{
+test('lead bell and organ blocks export evolving stereo audio reproducibly with complete quiet tails',async({page})=>{
  test.setTimeout(120000);
- const {BlockEnsemble}=require('../../modular-core');
- const e=new BlockEnsemble({seed:42,tone:121,now:0});
+ const {LeadOrganEnsemble}=require('../../modular-core');
+ const e=new LeadOrganEnsemble({seed:42,tone:121,now:0});
  for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'infinite',now:0});
  for(let tick=0;tick<150;tick++)e.plan(tick/5);
  const score=validateScore(e.snapshot(30));

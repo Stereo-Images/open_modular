@@ -1345,7 +1345,7 @@
   function connectOrganAir(ctx, input, destination, wetSend, note, time, own) {
     const end = time + note.duration, fx = note.organFX;
     const shelf = own(ctx.createBiquadFilter());
-    shelf.type = "highshelf"; shelf.frequency.value = 1800; shelf.gain.value = 6;
+    shelf.type = "highshelf"; shelf.frequency.value = 1800; shelf.gain.value = fx.restrained ? 3 : 6;
     shelf.connect(wetSend);
     const output = own(ctx.createStereoPanner()), level = own(ctx.createGain());
     output.pan.setValueAtTime(note.panStart ?? 0, time);
@@ -1355,11 +1355,11 @@
 
     const sweepLfo = own(ctx.createOscillator()), sweepDepth = own(ctx.createGain());
     sweepLfo.type = "sine"; sweepLfo.frequency.value = fx.filterRate;
-    sweepDepth.gain.value = fx.filterDirection * 1500;
+    sweepDepth.gain.value = fx.filterDirection * (fx.restrained ? 750 : 1500);
     sweepLfo.connect(sweepDepth);
     const flangeLfo = own(ctx.createOscillator()), delayDepth = own(ctx.createGain());
     flangeLfo.type = "sine"; flangeLfo.frequency.value = fx.flangeRate;
-    delayDepth.gain.value = fx.flangeDirection * 0.003;
+    delayDepth.gain.value = fx.flangeDirection * (fx.restrained ? 0.0015 : 0.003);
     flangeLfo.connect(delayDepth);
     const motion = (source, target) => {
       const sweep = own(ctx.createBiquadFilter()), clean = own(ctx.createGain()), filtered = own(ctx.createGain());
@@ -1383,13 +1383,13 @@
     const noise = own(ctx.createBufferSource()), airAmp = own(ctx.createGain());
     const highpass = own(ctx.createBiquadFilter()), lowpass = own(ctx.createBiquadFilter());
     const airPan = own(ctx.createStereoPanner());
-    const buffer = ctx.createBuffer(1, 44100 * 4, 44100), data = buffer.getChannelData(0);
+    const buffer = ctx.createBuffer(1, 44100 * (fx.restrained ? 0.5 : 4), 44100), data = buffer.getChannelData(0);
     const airRandom = mulberry32(fx.noiseSeed);
     for (let i = 0; i < data.length; i++) data[i] = airRandom() * 2 - 1;
     noise.buffer = buffer; noise.loop = true;
     highpass.type = "highpass"; highpass.frequency.value = 1800; highpass.Q.value = Math.SQRT1_2;
     lowpass.type = "lowpass"; lowpass.frequency.value = 6500; lowpass.Q.value = Math.SQRT1_2;
-    organEnvelope(airAmp.gain, Math.max(1e-8, note.volume * 0.35), time, note.duration, note.envelope);
+    organEnvelope(airAmp.gain, Math.max(1e-8, note.volume * (fx.restrained ? 0.15 : 0.35)), time, note.duration, note.envelope);
     airPan.pan.setValueAtTime(note.panStart ?? 0, time);
     airPan.pan.linearRampToValueAtTime(note.pan ?? 0, end);
     noise.connect(highpass); highpass.connect(lowpass); lowpass.connect(airAmp);
@@ -1436,13 +1436,13 @@
         stage.connect(phased); phased.connect(output);
         lfo.connect(phaseDepth);
       }
-      lfo.type = "sine"; lfo.frequency.value = note.phaseRate; depth.gain.value = 1.2;
+      lfo.type = "sine"; lfo.frequency.value = note.phaseRate; depth.gain.value = note.organFX?.restrained ? 0.6 : 1.2;
       lfo.connect(depth);
       const harmonics = note.organHarmonics, sum = harmonics.reduce((a, b) => a + b, 0);
       harmonics.forEach((level, index) => {
         const oscillator = own(ctx.createOscillator()), gain = own(ctx.createGain());
         oscillator.type = "sine"; oscillator.frequency.value = note.freq * (index + 1);
-        oscillator.detune.value = (index % 2 ? 1 : -1) * 1.5;
+        oscillator.detune.value = (index % 2 ? 1 : -1) * (note.organFX?.restrained ? 0.75 : 1.5);
         depth.connect(oscillator.detune);
         gain.gain.value = level / sum;
         oscillator.connect(gain); gain.connect(amp);
@@ -1842,6 +1842,11 @@
             filterRate: 1 / (100 + effects() * 80), filterDirection: effects() < 0.5 ? -1 : 1,
             noiseSeed: Math.floor(effects() * 4294967296)
           };
+        }
+        if (version >= 22 && note.kind === "organ") {
+          planned.organFX.restrained = true;
+          const identity = mulberry32((note.production.organProfile ^ 0x4F524750) >>> 0);
+          planned.organHarmonics = organHarmonics.map((level, i) => i ? level * (0.92 + identity() * 0.16) : level);
         }
         if (note.envelope) planned.envelope = { ...note.envelope };
         if (version >= 18 && note.fmEnvelope) planned.fmEnvelope = note.fmEnvelope.map(p => ({ ...p }));

@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 18;
+  const VERSION = 22;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -1402,9 +1402,57 @@
     snapshot(now) {
       const events = this.events.filter(e => e.at <= now && e.at >= now - SCORE_SECONDS);
       const origin = events[0]?.at ?? now;
-      return { format: "open-modular", version: VERSION, seed: this.seed, tone: this.tone,
+      return { format: "open-modular", version: 18, seed: this.seed, tone: this.tone,
         events: events.map(({ at, ...e }) => ({ ...e, time: at - origin })) };
     }
+  }
+
+  // Keep the restored chord planner intact; change only its orchestration.
+  class LeadOrganEnsemble extends BlockEnsemble {
+    exportRecipe() { return { ...super.exportRecipe(), planner: "lead-organ" }; }
+    makeBlock(at) {
+      const events = super.makeBlock(at);
+      const upper = events.filter(e => e.notes[0].kind === "bell");
+      if (!upper.length) return events;
+      const lead = upper.reduce((a, b) => a.notes[0].freq > b.notes[0].freq ? a : b);
+      this.leadPerformer = lead.performer;
+      for (const event of events) {
+        if (event.notes[0].kind === "bass") {
+          // The other windows now supply the organ harmony themselves.
+          event.notes = event.notes.slice(0, 1);
+          continue;
+        }
+        const note = event.notes[0];
+        if (event === lead) {
+          note.volume = Math.min(0.15, note.volume * 1.2);
+          note.envelope = blockEnvelope(event.seed, note.duration, false);
+          continue;
+        }
+        const rng = random(event.seed ^ 0x4F52454E);
+        const blockDuration = note.duration;
+        const attack = 0.18 + rng() * 0.22, decay = 0.45;
+        const profile = note.production.bellProfile;
+        note.kind = "organ";
+        note.duration = blockDuration + decay;
+        note.volume = (0.010 + rng() * 0.002) * (upper.length <= 2 ? 0.8 : 1);
+        note.tension = 0; note.instability = 0;
+        note.envelope = { shape: "organ-layer", attack, hold: blockDuration - attack, decay };
+        note.production.organProfile = profile;
+        note.production.roomSend = 0.30;
+        delete note.production.bellProfile;
+        delete note.fmEnvelope;
+        const member = this.members.get(event.performer);
+        if (member?.ending) member.endAt = Math.max(member.endAt, at + note.duration + TAIL);
+      }
+      return events;
+    }
+    state() {
+      const state = super.state();
+      state.members = state.members.map(m => ({ ...m, role: m.ending || m.role === "Resting" ? m.role :
+        m.id === this.leadPerformer ? "Lead bell" : "Organ voice" }));
+      return state;
+    }
+    snapshot(now) { return { ...super.snapshot(now), version: VERSION }; }
   }
 
   function exportFrameLength(channels, sampleRate, minimumFrames = 0) {
@@ -1422,7 +1470,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -1438,7 +1486,7 @@
       if (attacks.length >= (input.version >= 18 ? 300 : input.version >= 4 ? MAX_ATTACKS : input.version === 3 ? 64 : 15)) fail();
       attacks.push(e.time);
       const notes = e.notes.map((n, j) => {
-        const kindValid = input.version >= 9 ? (j === 0 ? ["bell", "bass"].includes(n?.kind) &&
+        const kindValid = input.version >= 22 ? e.notes.length === 1 && ["bell", "bass", "organ"].includes(n?.kind) : input.version >= 9 ? (j === 0 ? ["bell", "bass"].includes(n?.kind) &&
           (e.notes.length === 1 || n.kind === "bass" && e.notes.length >= 5) : n?.kind === "organ")
           : input.version >= 6 ? e.notes.length === 1 && ["bell", "bass"].includes(n?.kind)
           : n?.kind === (j === 0 ? "bell" : "bass");
@@ -1460,6 +1508,10 @@
             if (!number(p.roomSend, 0, 1)) fail();
             clean.production.roomSend = p.roomSend;
           }
+          if (input.version >= 22 && n.kind === "organ") {
+            if (!Number.isInteger(p.organProfile) || !number(p.organProfile, 0, BELL_PROFILES.length - 1)) fail();
+            clean.production.organProfile = p.organProfile;
+          }
           if (input.version >= 17 && p.bellProfile !== undefined) {
             if (n.kind !== "bell" || !Number.isInteger(p.bellProfile) || !number(p.bellProfile, 0, BELL_PROFILES.length - 1)) fail();
             clean.production.bellProfile = p.bellProfile;
@@ -1468,6 +1520,14 @@
             if (n.kind !== "bell" || typeof p.clearBell !== "boolean") fail();
             clean.production.clearBell = p.clearBell;
           }
+        }
+        if (input.version >= 22 && n.kind === "organ") {
+          const p = n.envelope;
+          if (!p || p.shape !== "organ-layer" || !number(n.duration, 1.45, 7.45) ||
+              !number(p.attack, 0.18, 0.4) || p.decay !== 0.45 || !number(p.hold, 0.6, 6.82) ||
+              Math.abs(p.attack + p.hold + p.decay - n.duration) > 1e-9) fail();
+          clean.envelope = { shape: p.shape, attack: p.attack, hold: p.hold, decay: p.decay };
+          return clean;
         }
         const blockShape = input.version >= 18 && ["chord-strike", "chord-swell", "bass-block", "organ-block"].includes(n.envelope?.shape);
         if (blockShape) {
@@ -1529,7 +1589,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

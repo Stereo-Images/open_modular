@@ -1941,3 +1941,18 @@ test('chord attacks, ongoing FM motion, pan, bass and organ share exact live/exp
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  live.sandbox.OpenModularAudio.stop();live.advance(0.2);
 });
+
+test('lead bell and separate organ voices retain identical live/export processing and complete overlaps',async()=>{
+ const core=require('../modular-core');const e=new core.LeadOrganEnsemble({seed:42,tone:121,now:0});
+ for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'short',now:0});e.plan(1);
+ const score=core.validateScore(e.snapshot(3));assert.equal(score.events.filter(e=>e.notes[0].kind==='bell').length,1);assert.equal(score.events.filter(e=>e.notes[0].kind==='organ').length,3);
+ const live=modularAudioHarness(),offline=modularAudioHarness();await live.sandbox.OpenModularAudio.start(42,22);
+ assert.ok(live.sandbox.OpenModularAudio.scheduleBatch(score.events.map(e=>({...e,at:2.5}))));
+ const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
+ assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
+ const organs=score.events.filter(e=>e.notes[0].kind==='organ');
+ for(const {notes:[n]} of organs){assert.ok(ctx.nodes.some(x=>x.kind==='panner'&&x.pan.events.some(p=>p[1]===n.production.panStart)));const fundamentals=ctx.nodes.filter(x=>x.kind==='oscillator'&&x.frequency.value===n.freq);assert.ok(fundamentals.length>0);assert.ok(fundamentals.some(x=>x.stopTime===n.duration));}
+ const air=ctx.nodes.filter(n=>n.kind==='bufferSource'&&n.loop);assert.equal(air.length,3);assert.equal(new Set(air.map(n=>n.buffer.getChannelData(0)[0])).size,3);
+ const shelves=ctx.nodes.filter(n=>n.kind==='filter'&&n.type==='highshelf'&&n.frequency.value===1800);assert.equal(shelves.length,3);assert.ok(shelves.every(n=>n.gain.value===3));
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;live.sandbox.OpenModularAudio.stop();
+});
