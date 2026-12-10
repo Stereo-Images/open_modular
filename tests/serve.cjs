@@ -9,6 +9,7 @@ const files = new Map([
   ['/favicon.svg', 'image/svg+xml'],
   ['/player.js', 'text/javascript'], ['/wav-worker.js', 'text/javascript'], ['/style.css', 'text/css'],
   ['/modular.html', 'text/html'], ['/modular-core.js', 'text/javascript'],
+  ['/modular-export-worker.js', 'text/javascript'],
   ['/modular-worker.js', 'text/javascript'], ['/modular-ui.js', 'text/javascript']
 ]);
 http.createServer((req, res) => {

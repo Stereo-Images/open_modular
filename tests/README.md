@@ -2,6 +2,8 @@
 
 Current chord-block checks cover 1–7 second shared boundaries, 5 ms struck attacks, at most one swelling voice, distinct stereo identities, FM evolution, bounded dry overlap, full room tails, complete seeded exports, and one-click group playback through one audio output. Older conductor tests exercise the retained handoff planner and saved scores. Native browser checks test rendering and controls, not subjective musical quality.
 
+Format-23 checks cover melodic scale motion at every root setting, the four-strike repetition limit, independent melodic and harmonic streams, organ voicing beneath the lead, and the exact 2 dB bell reduction. Short, Long, and Infinite generation remains deterministic, and format-22 scores and recipes retain their old performance. The browser suite also clicks **Generate full performance WAV**, saves its generated score, reloads it, and compares the resulting WAV with a second export through the loaded-score controls.
+
 Run the dependency-free regression suite with Node:
 
 ```sh

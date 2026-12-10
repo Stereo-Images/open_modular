@@ -1,12 +1,13 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-30");
+importScripts("modular-core.js?v=modular-31");
 self.onmessage = ({ data }) => {
   try {
     // Historical handoffs reserve a closing minute; blocks reserve the final room tail.
     const legacy = data.planner === "handoff";
     const leadOrgan = data.planner === "lead-organ";
-    const Planner = leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
+    const scaleLead = data.planner === "scale-lead-organ";
+    const Planner = scaleLead ? OpenModular.ScaleLeadOrganEnsemble : leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
     const ensemble = new Planner({ seed: data.seed, tone: data.tone, now: 0, durationLimit: legacy ? 1740 : 1770 });
     for (const player of data.players) {
       ensemble.join(player.id, { seed: player.seed, length: player.length, now: 0 });
@@ -20,7 +21,7 @@ self.onmessage = ({ data }) => {
     if (!events.length) throw Error("No notes were generated.");
     const included = events.filter(e => e.at <= 1800);
     const origin = included[0].at;
-    const score = { format: "open-modular", version: leadOrgan ? OpenModular.VERSION : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
+    const score = { format: "open-modular", version: scaleLead ? OpenModular.VERSION : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
       events: included.map(({ at, ...event }) => ({ ...event, time: at - origin })) };
     self.postMessage({ score: OpenModular.validateScore(score) });
   } catch (error) { self.postMessage({ error: error.message }); }

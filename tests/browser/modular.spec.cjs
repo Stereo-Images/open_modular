@@ -198,6 +198,73 @@ test('saved scores contain every voice, replay independently, and export real no
   expect(await page.evaluate(() => modularProbe.errors)).toEqual([]);
 });
 
+test('full performance button downloads a complete melodic WAV and a reusable generated score', async ({ page, context }) => {
+  test.setTimeout(240000);
+  const players = [page];
+  for (let i = 1; i < 4; i++) players.push(await context.newPage());
+  for (const player of players) {
+    await open(player, 'full-melodic-export');
+    await player.locator('#modularLength').selectOption('short');
+  }
+  await page.locator('#modularPlay').click();
+  const exporter = players[1];
+  await scoreControls(exporter);
+  await expect(exporter.locator('#exportEnsemble')).toBeEnabled();
+  let downloading = exporter.waitForEvent('download');
+  await exporter.locator('#exportEnsemble').click();
+  // Export owns its recipe and must finish independently of live playback.
+  await page.locator('#modularStop').click();
+  const wavFile = await downloading;
+  expect(wavFile.suggestedFilename()).toMatch(/\.wav$/);
+  const wav = await fs.readFile(await wavFile.path());
+  await expect(exporter.locator('#loadedScoreStatus')).toContainText('Generated full performance');
+  await expect(exporter.locator('#exportScore')).toBeEnabled();
+  downloading = exporter.waitForEvent('download');
+  await exporter.locator('#saveLoadedScore').click();
+  const scoreFile = await downloading;
+  const scoreBytes = await fs.readFile(await scoreFile.path());
+  const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
+  expect(score.version).toBe(23);
+  expect(new Set(score.events.map(e => e.performer)).size).toBe(4);
+  expect(new Set(score.events.flatMap(e => e.notes.map(n => n.kind)))).toEqual(new Set(['bell', 'organ', 'bass']));
+  expect(score.events.at(-1).time).toBeGreaterThan(80);
+  let last, repeated = 0;
+  for (const event of score.events.filter(e => e.notes[0].kind === 'bell')) {
+    const f = event.notes[0].freq;
+    repeated = f === last ? repeated + 1 : 1; last = f;
+    expect(repeated).toBeLessThanOrEqual(4);
+  }
+  expect(wav.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(wav.toString('ascii', 8, 12)).toBe('WAVE');
+  expect(wav.readUInt16LE(22)).toBe(2);
+  expect(wav.readUInt32LE(24)).toBe(44100);
+  expect(wav.readUInt16LE(34)).toBe(16);
+  const duration = (wav.length - 44) / (44100 * 4);
+  const dryEnd = Math.max(...score.events.flatMap(e => e.notes.map(n => e.time + n.duration)));
+  expect(duration).toBeGreaterThanOrEqual(dryEnd + 2);
+  expect(duration).toBeLessThanOrEqual(dryEnd + 25.466);
+  let peak = 0, endpoint = 0;
+  for (let i = 44; i < wav.length; i += 2) peak = Math.max(peak, Math.abs(wav.readInt16LE(i)));
+  for (let i = wav.length - 400; i < wav.length; i += 2) endpoint = Math.max(endpoint, Math.abs(wav.readInt16LE(i)));
+  expect(peak).toBeGreaterThan(500); expect(peak).toBeLessThan(32767);
+  expect(endpoint).toBeLessThanOrEqual(4);
+  await exporter.reload();
+  await scoreControls(exporter);
+  await exporter.locator('#loadScore').setInputFiles({ name: 'generated.json', mimeType: 'application/json', buffer: scoreBytes });
+  await expect(exporter.locator('#replayScore')).toBeEnabled();
+  await exporter.locator('#replayScore').click();
+  await expect(exporter.locator('#windowStatus')).toContainText('Playing the loaded ensemble');
+  downloading = exporter.waitForEvent('download');
+  await exporter.locator('#exportScore').click();
+  const again = await fs.readFile(await (await downloading).path());
+  expect(again.length).toBe(wav.length);
+  let maxDifference = 0;
+  for (let i = 44; i < wav.length; i += 2) maxDifference = Math.max(maxDifference, Math.abs(wav.readInt16LE(i) - again.readInt16LE(i)));
+  expect(maxDifference).toBeLessThanOrEqual(3);
+  for (const player of players) expect(await player.evaluate(() => modularProbe.errors)).toEqual([]);
+  console.log('Full melodic WAV', { duration, dryEnd, peak, endpoint, maxDifference, events: score.events.length });
+});
+
 test('Stop during startup cancels joining; a paused audio context leaves the ensemble', async ({ page, context }) => {
   await open(page, 'lifecycle');
   await page.evaluate(() => {
@@ -361,10 +428,10 @@ for (const version of [16,17]) test(`clear upper bells export with preserved sou
   expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
 });
 
-test('lead bell and organ blocks export evolving stereo audio reproducibly with complete quiet tails',async({page})=>{
+test('melodic lead bell and organ blocks export evolving stereo audio reproducibly with complete quiet tails',async({page})=>{
  test.setTimeout(120000);
- const {LeadOrganEnsemble}=require('../../modular-core');
- const e=new LeadOrganEnsemble({seed:42,tone:121,now:0});
+ const {ScaleLeadOrganEnsemble}=require('../../modular-core');
+ const e=new ScaleLeadOrganEnsemble({seed:42,tone:121,now:0});
  for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'infinite',now:0});
  for(let tick=0;tick<150;tick++)e.plan(tick/5);
  const score=validateScore(e.snapshot(30));

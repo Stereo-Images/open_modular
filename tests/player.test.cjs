@@ -1942,11 +1942,11 @@ test('chord attacks, ongoing FM motion, pan, bass and organ share exact live/exp
  live.sandbox.OpenModularAudio.stop();live.advance(0.2);
 });
 
-test('lead bell and separate organ voices retain identical live/export processing and complete overlaps',async()=>{
- const core=require('../modular-core');const e=new core.LeadOrganEnsemble({seed:42,tone:121,now:0});
+test('melodic lead bell and separate organ voices retain identical live/export processing and complete overlaps',async()=>{
+ const core=require('../modular-core');const e=new core.ScaleLeadOrganEnsemble({seed:42,tone:121,now:0});
  for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'short',now:0});e.plan(1);
  const score=core.validateScore(e.snapshot(3));assert.equal(score.events.filter(e=>e.notes[0].kind==='bell').length,1);assert.equal(score.events.filter(e=>e.notes[0].kind==='organ').length,3);
- const live=modularAudioHarness(),offline=modularAudioHarness();await live.sandbox.OpenModularAudio.start(42,22);
+ const live=modularAudioHarness(),offline=modularAudioHarness();await live.sandbox.OpenModularAudio.start(42,23);
  assert.ok(live.sandbox.OpenModularAudio.scheduleBatch(score.events.map(e=>({...e,at:2.5}))));
  const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
  assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
