@@ -1,5 +1,9 @@
 # Engineering checks
 
+Format-24 checks cover occasional granular returns, exact source recall from the five preceding bells, seeded irregular grains, bounded resource use, and at least two sparse passages plus a two-minute cooldown between appearances. Long simulations include performances with no granular Short passage, window changes, full exports, and scheduler stalls. Saved format-23 scores and recipes remain unchanged.
+
+Native browser checks prepare and schedule the sampled bells during live playback, cancel both sounding grains and pending preparation on Stop, and replay a granular score whose original source events are outside its capture. Repeated WAV exports check stereo energy, headroom, complete quiet tails, and a maximum difference of three 16-bit PCM units. These tests cover the common granular renderer used by live playback, replay, and export.
+
 Current chord-block checks cover 1–7 second shared boundaries, 5 ms struck attacks, at most one swelling voice, distinct stereo identities, FM evolution, bounded dry overlap, full room tails, complete seeded exports, and one-click group playback through one audio output. Older conductor tests exercise the retained handoff planner and saved scores. Native browser checks test rendering and controls, not subjective musical quality.
 
 Format-23 checks cover melodic scale motion at every root setting, the four-strike repetition limit, independent melodic and harmonic streams, organ voicing beneath the lead, and the exact 2 dB bell reduction. Short, Long, and Infinite generation remains deterministic, and format-22 scores and recipes retain their old performance. The browser suite also clicks **Generate full performance WAV**, saves its generated score, reloads it, and compares the resulting WAV with a second export through the loaded-score controls.

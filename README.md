@@ -6,7 +6,7 @@
 
 **[Open the player](https://stereo-images.github.io/open_modular/)**
 
-One lead bell plays a gently moving scale melody above individually processed organ voices and bass. They share chord blocks lasting **1–7 seconds**, with a clear bell onset and a softer organ bloom. The restored December 9 chord progression and uneven pacing remain, with organ voicings supporting the melodic line.
+One lead bell plays a gently moving scale melody above individually processed organ voices and bass. They share chord blocks lasting **1–7 seconds**, with a clear bell onset and a softer organ bloom. Occasionally the ensemble recedes into a brief, irregular cloud of fragments from its recent bell melody.
 
 Open Modular develops separately from [Open](https://github.com/Stereo-Images/open). The two-track *Open* release was made with the original player. Its music and source repository are unchanged by this experiment.
 
@@ -25,19 +25,23 @@ Up to eight windows can participate. Up to four upper voices play in a block: **
 
 Use the same desktop browser, browser profile, and website for all windows. The root tuning is **110–200 Hz** in 1 Hz steps, default **121 Hz**. Use `?room=name` on the launcher for a separate ensemble. This coordinates windows on one computer, not over a network. Desktop shared-worker support and an HTTP(S) page are required.
 
-**Performance length is separate from chord duration.** Short supplies about 90 seconds of chord entries, Long chooses 10–30 minutes, and Infinite continues until stopped. Individual finite voices finish at a shared boundary near their target; their last sounds and room tails finish naturally. Every chord block is still between one and seven seconds. After an update, save the score and reopen all windows to use the same version.
+**Performance length is separate from chord duration.** Short supplies about 90 seconds of entries, Long chooses 10–30 minutes, and Infinite continues until stopped. Individual finite voices finish at a shared boundary near their target; their last sounds and room tails finish naturally. Ordinary chord blocks last one to seven seconds; an occasional granular passage and its surrounding space occupy about twelve seconds. After an update, save the score and reopen all windows to use the same version.
 
 ## Chords and texture
 
-The single bell keeps the restored **5 ms attack** and evolving FM envelope. Its level is **2 dB lower** than the initial bell-and-organ arrangement. There is no added digital click or independent metronome. Only one dry bell voice sounds at a time; its earlier reverb may still linger.
+The single bell keeps the restored **5 ms attack** and evolving FM envelope. Its level is **2 dB lower** than the initial bell-and-organ arrangement. There is no added digital click or independent metronome. Outside granular passages, only one dry bell voice sounds at a time; its earlier reverb may still linger.
 
-The bell follows the root's major scale in short, seeded phrases: mostly stepwise rises and falls, occasional skips, and gentle turns toward chord tones. Brief repeated notes remain possible, with a hard limit of **four consecutive strikes on the same pitch**, even when another window takes the lead. Its melodic random stream is independent of chord timing and timbre.
+The regular bell melody follows the root's major scale in short, seeded phrases: mostly stepwise rises and falls, occasional skips, and gentle turns toward chord tones. Brief repeated notes remain possible, with a hard limit of **four consecutive ordinary strikes on the same pitch**, even when another window takes the lead. Its melodic random stream is independent of chord timing and timbre.
+
+With two or more windows, **some thinning passages remain sparse and some become granular**. A granular passage samples the last five actual bell gestures, following their broad melodic order while scattering overlapping fragments, reversed grains, octave shifts, small pitch bends, and distortion across stereo space. The cloud lasts about **8½ seconds**, with space before and after it, and the organ and regular bell pause while it unfolds. Grain pitches can extend beyond the regular bell's register.
+
+An eligible thinning passage has a **40% chance** of becoming granular. After an appearance, at least **two ordinary thinning passages** and **120–180 seconds** must pass before another can be chosen. A passage also needs enough time to finish before any participating voice's duration ends. There is no guaranteed granular appearance in a Short performance. The choices and grain details are seeded, and saved scores include the source bells needed to reproduce the texture even when those earlier notes are outside the capture window.
 
 Each supporting organ note has its own oscillator bank, envelope, stereo position, high-pass filter, slow flange, partially wet filter movement, and airy reverb send. Attacks vary reproducibly between **180–400 ms**. Organ notes sustain through the block and release for **450 ms** across the next boundary, allowing common tones to blend smoothly. This is a soft overlap of separately rendered notes, not a rewritten or extended previously scheduled oscillator. Organ voices stay quieter than the lead bell. Modulation depth, detuning, high-frequency emphasis, and air are restrained to keep the harmony clear.
 
 A harmony normally occupies two or three blocks. The palette includes major/minor ninths, sixth/ninth chords, and suspended ninths. The organ revoices beneath the moving bell, favoring small moves and avoiding doubled upper pitch classes and semitone clusters. Organ notes omit the bass root; the bell can visit the tonic and other scale tones. Quiet organ voices may form whole-tone seconds, with wider spacing preferred where available. Faint reverberation can overlap a new harmony, and the FM overtones can still produce beating and tension.
 
-Each window keeps its own seeded identity and stereo position, with gentle drift. When it carries the lead, its bell retains its overtone ratio, modulation depth, filter range, carrier spread, and partial balance. The bell’s four-point FM envelope moves within the held note. When supporting the lead, that window has a subtly individualized organ registration and independent seeded effects. These orchestration choices do not consume the chord-selection stream.
+Each window keeps its own seeded identity and stereo position, with gentle drift. Its bell retains an overtone ratio, filter range relative to pitch, and partial balance. FM depth, carrier detuning, envelope body and release, level, and stereo drift vary between strikes; attack remains fixed at 5 ms. The bell’s four-point FM envelope also moves within the held note. When supporting the lead, that window has a subtly individualized organ registration and independent seeded effects. These orchestration choices do not consume the chord-selection stream.
 
 The melodic bell stays within **220–415.30 Hz**, leaving room for the organ below it. Organ notes stay above **110 Hz** and at least three semitones below the bell. Bass stays centered and can reach approximately **E1 (41.2 Hz)**. The previous additional organ chord is replaced by these individual supporting voices. Existing room tails are never cut or reset.
 
@@ -55,7 +59,7 @@ Keep the **JSON** to reproduce a performance. An ensemble seed alone does not de
 
 Full exports produce 16-bit stereo WAV at 44.1 kHz. Infinite export generates about 29½ minutes of chord entries, then the full final room tail, for roughly 30 minutes total. Long targets exceeding that entry limit are capped for export. Rendering finishes the complete room before removing only final padding below −80 dBFS, retaining two seconds beyond the last above-threshold sample and at least two seconds beyond the dry notes. Interior gaps are never trimmed. Long exports require substantial memory.
 
-New performances use **score format 23**; the project remains **v0.1.0**. Saved formats 1–18 and 22 retain their recorded pitches, timing, envelopes, and rendering behavior. Historical chord-block, initial bell-and-organ, and handoff recipes retain their planners; the latter is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
+New performances use **score format 24**; the project remains **v0.1.0**. Saved formats 1–18, 22, and 23 retain their recorded pitches, timing, envelopes, and rendering behavior. Historical chord-block, initial bell-and-organ, melodic, and handoff recipes retain their planners; the latter is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
 
 ## Running locally
 
@@ -86,4 +90,4 @@ The starting point was the November 6, 2026 modular revision of Open, [b6e6aca](
 
 ## December 9 foundation
 
-This arrangement uses the synchronized chord progression and timing from `1c27f1b`, restored in `04583d1`, with a new melodic lead and supporting organ voicings. The original format-18 and format-22 planners remain available for historical export recipes. The earlier phrase, staggered, pentatonic, and digital-click experiments are not active; their formats 19–21 require the corresponding Git revision. The original Open repository remains unchanged.
+This arrangement uses the synchronized chord progression and timing from `1c27f1b`, restored in `04583d1`, with a melodic lead, supporting organ voicings, and occasional granular returns. The original format-18, format-22, and format-23 planners remain available for historical export recipes. The earlier phrase, staggered, pentatonic, and digital-click experiments are not active; their formats 19–21 require the corresponding Git revision. The original Open repository remains unchanged.

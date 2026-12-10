@@ -250,9 +250,11 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(23);
+  expect(score.version).toBe(24);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(4);
-  expect(new Set(score.events.flatMap(e => e.notes.map(n => n.kind)))).toEqual(new Set(['bell', 'organ', 'bass']));
+  const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
+  for (const kind of ['bell', 'organ', 'bass']) expect(kinds.has(kind)).toBe(true);
+  for (const kind of kinds) expect(['bell', 'organ', 'bass', 'granular']).toContain(kind);
   expect(score.events.at(-1).time).toBeGreaterThan(80);
   let last, repeated = 0;
   for (const event of score.events.filter(e => e.notes[0].kind === 'bell')) {
@@ -483,4 +485,91 @@ test('melodic lead bell and organ blocks export evolving stereo audio reproducib
  expect(endpoint).toBeLessThanOrEqual(4);
  expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
  console.log('Chord block PCM',{peak,duration,dryEnd,maxDifference,stereoRatio:stereo/signal});
+});
+
+function granularFixture() {
+  const core=require('../../modular-core');
+  const e=new core.GranularLeadOrganEnsemble({seed:1,tone:121,now:0});
+  for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'short',now:0});
+  for(let i=0;i<350;i++)e.plan(i/5);
+  const score=validateScore(e.snapshot(70));
+  const cloud=score.events.find(e=>e.notes[0].kind==='granular');
+  const next=score.events.find(e=>e.time>cloud.time+cloud.notes[0].duration);
+  return validateScore({...score,events:[{...cloud,time:.5},
+    ...score.events.filter(e=>e.time===next.time).map(e=>({...e,time:12}))]});
+}
+
+async function trackGrains(context) {
+  await context.addInitScript(()=>{
+    window.grainProbe=[];
+    const start=AudioBufferSourceNode.prototype.start,stop=AudioBufferSourceNode.prototype.stop;
+    AudioBufferSourceNode.prototype.start=function(time,...args){
+      if(this.buffer?.length===66150)grainProbe.push({node:this,time,stops:[]});
+      return start.call(this,time,...args);
+    };
+    AudioBufferSourceNode.prototype.stop=function(time){
+      const entry=grainProbe.find(x=>x.node===this);if(entry)entry.stops.push(time);
+      return stop.call(this,time);
+    };
+  });
+}
+
+test('live granular preparation schedules complete bursts and Stop cancels sources and pending preparation',async({page,context})=>{
+  await trackGrains(context);await open(page,'granular-lifecycle');
+  const cloud=granularFixture().events[0];
+  const result=await page.evaluate(async event=>{
+    await OpenModularAudio.start(1,24);
+    const at=OpenModular.clock()+2;
+    const ok=await OpenModularAudio.scheduleBatch([{...event,at}]);
+    const ctx=modularProbe.contexts[0],sources=grainProbe.filter(p=>p.node.context===ctx);
+    return {ok,count:sources.length,expected:OpenModular.granularPlan(event.seed).length,
+      earliest:Math.min(...sources.map(p=>p.time))-ctx.currentTime,
+      latest:Math.max(...sources.map(p=>p.stops[0]))-Math.min(...sources.map(p=>p.time))};
+  },cloud);
+  expect(result.ok).toBe(true);expect(result.count).toBe(result.expected);
+  expect(result.earliest).toBeGreaterThan(.03);expect(result.latest).toBeLessThan(8.65);
+  await page.evaluate(()=>OpenModularAudio.stop());
+  await expect.poll(()=>page.evaluate(()=>grainProbe.filter(p=>p.node.context===modularProbe.contexts[0])
+    .every(p=>p.stops.length>=2&&p.stops.at(-1)<=p.node.context.currentTime+.01))).toBe(true);
+  const canceled=await page.evaluate(async event=>{
+    await OpenModularAudio.start(99,24);
+    event.notes[0].sources.forEach(s=>s.seed=(s.seed+1)>>>0);
+    const before=grainProbe.length;
+    const pending=OpenModularAudio.scheduleBatch([{...event,at:OpenModular.clock()+2}]);
+    OpenModularAudio.stop();
+    return {scheduled:await pending,added:grainProbe.length-before};
+  },cloud);
+  expect(canceled).toEqual({scheduled:false,added:0});
+  expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
+});
+
+test('granular scores replay and export reproducible stereo clouds with quiet complete tails',async({page,context})=>{
+  test.setTimeout(180000);
+  await trackGrains(context);
+  const score=granularFixture(),bytes=Buffer.from(JSON.stringify(score));
+  const load=async()=>{
+    await open(page,'granular-export');await scoreControls(page);
+    await page.locator('#loadScore').setInputFiles({name:'granular.json',mimeType:'application/json',buffer:bytes});
+    await expect(page.locator('#exportScore')).toBeEnabled();
+  };
+  await load();await page.locator('#replayScore').click();
+  await expect(page.locator('#windowStatus')).toContainText('Playing the loaded ensemble');
+  await expect.poll(()=>page.evaluate(()=>grainProbe.filter(p=>p.node.context===modularProbe.contexts[0]).length)).toBeGreaterThan(100);
+  await page.locator('#modularStop').click();
+  const render=async()=>{
+    const downloading=page.waitForEvent('download');await page.locator('#exportScore').click();
+    return fs.readFile(await(await downloading).path());
+  };
+  const wav=await render();await page.reload();await load();const again=await render();
+  expect(again.length).toBe(wav.length);
+  let peak=0,error=0,stereo=0,signal=0;
+  for(let i=44;i<wav.length;i+=2){const x=wav.readInt16LE(i),y=again.readInt16LE(i);peak=Math.max(peak,Math.abs(x));error=Math.max(error,Math.abs(x-y));signal+=x*x;}
+  for(let i=44;i<wav.length;i+=4)stereo+=(wav.readInt16LE(i)-wav.readInt16LE(i+2))**2;
+  expect(peak).toBeGreaterThan(100);expect(peak).toBeLessThan(32767);expect(error).toBeLessThanOrEqual(3);
+  expect(stereo).toBeGreaterThan(signal*.01);
+  const duration=(wav.length-44)/(44100*4),dryEnd=Math.max(...score.events.map(e=>e.time+e.notes[0].duration));
+  expect(duration).toBeGreaterThanOrEqual(dryEnd+2);expect(duration).toBeLessThanOrEqual(dryEnd+25.466);
+  let endpoint=0;for(let i=wav.length-400;i<wav.length;i+=2)endpoint=Math.max(endpoint,Math.abs(wav.readInt16LE(i)));
+  expect(endpoint).toBeLessThanOrEqual(4);expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
+  console.log('Granular WAV',{duration,dryEnd,peak,maxDifference:error,endpoint});
 });

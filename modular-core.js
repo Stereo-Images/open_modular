@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 23;
+  const VERSION = 24;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -1569,6 +1569,84 @@
       return state;
     }
     leave(id, now) { super.leave(id, now); this.soundingPitches.delete(id); }
+    snapshot(now) { return { ...super.snapshot(now), version: 23 }; }
+  }
+
+  // The granular return borrows recorded bell gestures, without consuming the
+  // ordinary melody, harmony, or sound streams. Most thin passages stay bare.
+  const GRANULAR_SPAN = 8.4, GRANULAR_DURATION = 8.65, GRANULAR_BREAK = 12.5;
+  function granularPlan(seed, sourceCount = 5) {
+    const rng = random(seed ^ 0x4752414E), grains = [];
+    for (let burst = 0; burst < GRANULAR_SPAN && grains.length < 480; burst += 0.055 + rng() * 0.24) {
+      const count = 3 + Math.floor(rng() * 8);
+      for (let j = 0; j < count && grains.length < 480; j++) {
+        const time = burst + j * (0.003 + rng() * 0.018) + rng() * 0.025;
+        if (time >= GRANULAR_SPAN) continue;
+        const phase = time / GRANULAR_SPAN, center = Math.min(sourceCount - 1, Math.floor(phase * sourceCount));
+        let sourceIndex = center;
+        if (rng() < 0.38) sourceIndex = clamp(center + (rng() < 0.5 ? -1 : 1), 0, sourceCount - 1);
+        if (rng() < 0.1) sourceIndex = Math.floor(rng() * sourceCount);
+        const pitch = rng(), octave = pitch < 0.58 ? 2 : pitch < 0.82 ? 1 : pitch < 0.94 ? 4 : 0.5;
+        const rate = octave * 2 ** ((rng() - 0.5) * 65 / 1200);
+        const duration = 0.028 + rng() ** 1.4 * 0.17;
+        const pan = (rng() * 2 - 1) * 0.85;
+        grains.push({ time, duration, sourceIndex, rate, glide: 1 + (rng() - 0.5) * 0.12,
+          offset: 0.006 + rng() ** 1.7 * 0.6, reverse: rng() < 0.28,
+          level: (0.22 + rng() * 0.43) * (0.18 + 0.82 * Math.sin(Math.PI * phase) ** 0.7),
+          pan, panEnd: clamp(pan + (rng() - 0.5) * 0.3, -0.95, 0.95) });
+      }
+    }
+    return grains.sort((a, b) => a.time - b.time);
+  }
+  class GranularLeadOrganEnsemble extends ScaleLeadOrganEnsemble {
+    constructor(options) {
+      super(options);
+      this.granularRng = random(this.seed ^ 0x4752414E);
+      this.recentBells = [];
+      this.barePassages = 2;
+      this.nextGranularAt = this.origin;
+      this.granularOwner = null;
+    }
+    exportRecipe() { return { ...super.exportRecipe(), planner: "granular-lead-organ" }; }
+    makeBlock(at) {
+      this.granularOwner = null;
+      const available = [...this.members.values()].filter(m => !m.ending);
+      if (available.length >= 2 && this.blockIndex % 12 === 8) {
+        const fits = available.every(m => m.deadline >= at + GRANULAR_BREAK);
+        if (fits && this.recentBells.length === 5 && this.barePassages >= 2 &&
+            at >= this.nextGranularAt && this.granularRng() < 0.4) {
+          const owner = available.find(m => m.id === this.leadPerformer) || available[0];
+          const seed = Math.floor(this.granularRng() * 4294967296);
+          this.barePassages = 0;
+          this.nextGranularAt = at + 120 + this.granularRng() * 60;
+          this.granularOwner = owner.id;
+          for (const m of available) m.active = false;
+          this.span = GRANULAR_BREAK; this.nextAt = at + GRANULAR_BREAK; this.lastPlannedAt = at;
+          return [{ id: ++this.sequence, at: at + 1.25, seed, performer: owner.id,
+            ending: false, block: this.blockIndex++, harmony: this.chord.name, motion: "granular",
+            notes: [{ kind: "granular", duration: GRANULAR_DURATION,
+              sources: this.recentBells.map(s => JSON.parse(JSON.stringify(s))) }] }];
+        }
+        this.barePassages++;
+      }
+      const thinDuo = available.length === 2 && this.blockIndex % 12 === 8;
+      let events = super.makeBlock(at);
+      if (thinDuo) {
+        events = events.filter(e => e.notes[0].kind === "bell");
+        for (const m of available) m.active = events.some(e => e.performer === m.id);
+      }
+      for (const event of events) if (event.notes[0].kind === "bell") {
+        this.recentBells.push({ seed: event.seed, note: JSON.parse(JSON.stringify(event.notes[0])) });
+        this.recentBells = this.recentBells.slice(-5);
+      }
+      return events;
+    }
+    state() {
+      const state = super.state();
+      return { ...state, texture: this.granularOwner ? "granular" : "chords",
+        members: state.members.map(m => this.granularOwner && !m.ending
+          ? { ...m, role: m.id === this.granularOwner ? "Granular bells" : "Resting" } : m) };
+    }
     snapshot(now) { return { ...super.snapshot(now), version: VERSION }; }
   }
 
@@ -1587,12 +1665,12 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
     const scale = registerScale(input.version);
-    let previous = -1;
+    let previous = -1, lastGranular = -Infinity, granularCount = 0;
     const attacks = [];
     const events = input.events.map((e, i) => {
       if (!e || !number(e.time, 0, SCORE_SECONDS) || e.time < previous || !seed(e.seed) ||
@@ -1603,6 +1681,19 @@
       if (attacks.length >= (input.version >= 18 ? 300 : input.version >= 4 ? MAX_ATTACKS : input.version === 3 ? 64 : 15)) fail();
       attacks.push(e.time);
       const notes = e.notes.map((n, j) => {
+        if (n?.kind === "granular") {
+          if (input.version !== 24 || e.notes.length !== 1 || n.duration !== GRANULAR_DURATION ||
+              !Array.isArray(n.sources) || n.sources.length !== 5 || e.time - lastGranular < 30 || ++granularCount > 30) fail();
+          lastGranular = e.time;
+          const sources = n.sources.map(s => {
+            if (!s || !seed(s.seed) || s.note?.kind !== "bell" || s.note.envelope?.shape !== "chord-strike" ||
+                !number(s.note.volume, 0, 0.15)) fail();
+            const validated = validateScore({ format: "open-modular", version: 23, seed: input.seed, tone: input.tone,
+              events: [{ time: 0, seed: s.seed, performer: "source", notes: [s.note] }] });
+            return { seed: s.seed, note: validated.events[0].notes[0] };
+          });
+          return { kind: "granular", duration: GRANULAR_DURATION, sources };
+        }
         const kindValid = input.version >= 22 ? e.notes.length === 1 && ["bell", "bass", "organ"].includes(n?.kind) : input.version >= 9 ? (j === 0 ? ["bell", "bass"].includes(n?.kind) &&
           (e.notes.length === 1 || n.kind === "bass" && e.notes.length >= 5) : n?.kind === "organ")
           : input.version >= 6 ? e.notes.length === 1 && ["bell", "bass"].includes(n?.kind)
@@ -1706,7 +1797,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

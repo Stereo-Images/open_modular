@@ -1461,6 +1461,64 @@
     }
   }
 
+  // Granular sources are actual rendered bell gestures. Live playback and
+  // WAV exports use the same shared, saturated grain mix.
+  async function renderGranularSource(note) {
+    const ctx = new OfflineAudioContext(1, 66150, 44100);
+    initializeNoteDrift(ctx, 0);
+    const dry = ctx.createGain(), silent = ctx.createGain();
+    dry.connect(ctx.destination);
+    try {
+      renderGroup(ctx, dry, silent, { notes: [{ ...note, time: 0, pan: 0, panStart: 0, roomSend: 0 }] }, 0);
+      const buffer = await ctx.startRendering();
+      const reversed = ctx.createBuffer(1, buffer.length, buffer.sampleRate);
+      reversed.getChannelData(0).set(Float32Array.from(buffer.getChannelData(0)).reverse());
+      return { buffer, reversed };
+    } finally { disposeNoteDrift(ctx); dry.disconnect(); silent.disconnect(); }
+  }
+
+  function scheduleGranularCloud(ctx, destination, wetSend, note, time) {
+    const nodes = [], own = n => { nodes.push(trackNode(ctx, n)); return n; };
+    try {
+      const input = own(ctx.createGain()), high = own(ctx.createBiquadFilter());
+      const shape = own(ctx.createWaveShaper()), grit = own(ctx.createGain()), clean = own(ctx.createGain());
+      const low = own(ctx.createBiquadFilter()), send = own(ctx.createGain());
+      high.type = "highpass"; high.frequency.value = 190; high.Q.value = -3;
+      low.type = "lowpass"; low.frequency.value = 4300; low.Q.value = -3;
+      const curve = new Float32Array(4097);
+      for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh(42 * (i / (curve.length - 1) * 2 - 1));
+      shape.curve = curve; shape.oversample = "4x";
+      grit.gain.value = 0.034; clean.gain.value = 0.22; send.gain.value = 0.55;
+      input.connect(high); high.connect(shape); shape.connect(grit); grit.connect(low);
+      high.connect(clean); clean.connect(low); low.connect(destination); low.connect(send); send.connect(wetSend);
+      for (const grain of note.grains) {
+        const pair = note.buffers[grain.sourceIndex];
+        const source = own(ctx.createBufferSource()), amp = own(ctx.createGain()), pan = own(ctx.createStereoPanner());
+        source.buffer = grain.reverse ? pair.reversed : pair.buffer;
+        const scan = Math.min(grain.offset, pair.buffer.duration - grain.duration * grain.rate * 1.08 - 0.01);
+        const offset = grain.reverse ? pair.buffer.duration - scan - grain.duration * grain.rate * 1.08 : scan;
+        const start = time + grain.time, end = start + grain.duration;
+        source.playbackRate.setValueAtTime(grain.rate, start);
+        source.playbackRate.linearRampToValueAtTime(grain.rate * grain.glide, end);
+        const attack = Math.min(0.004, grain.duration * 0.12), release = Math.min(0.009, grain.duration * 0.2);
+        amp.gain.setValueAtTime(0, start); amp.gain.linearRampToValueAtTime(grain.level, start + attack);
+        amp.gain.exponentialRampToValueAtTime(grain.level * 0.08, end - release); amp.gain.linearRampToValueAtTime(0, end);
+        pan.pan.setValueAtTime(grain.pan, start); pan.pan.linearRampToValueAtTime(grain.panEnd, end);
+        source.connect(amp); amp.connect(pan); pan.connect(input);
+        source.start(start, offset); source.stop(end);
+      }
+      registerVoice(ctx, nodes, time + note.duration);
+      if (ctx !== audioContext) spatialStates.get(ctx).nodes.push(...nodes);
+    } catch (error) {
+      for (const node of nodes) {
+        try { node.stop?.(time); } catch {}
+        try { node.disconnect(); } catch {}
+        activeNodes.delete(node);
+      }
+      throw error;
+    }
+  }
+
   // =========================
   function renderGroup(ctx, master, wetSend, group, origin) {
     for (const note of group.notes) {
@@ -1469,6 +1527,8 @@
         scheduleNote(ctx, master, wetSend, note.freq, time, note.duration, note.volume, 0, 0, note);
       } else if (note.kind === "organ") {
         scheduleModularOrgan(ctx, master, wetSend, note, time);
+      } else if (note.kind === "granular") {
+        scheduleGranularCloud(ctx, master, wetSend, note, time);
       } else {
         scheduleBassVoice(ctx, master, wetSend, note.freq, time, note.duration, note.volume, rand, note);
       }
@@ -1819,6 +1879,23 @@
   function initializeModularAudio() {
     if (document.body?.dataset?.modular !== "true") return;
     let currentVersion = window.OpenModular.VERSION;
+    const granularSources = new Map();
+    const hasGranular = groups => groups.some(g => g.notes.some(n => n.kind === "granular"));
+    async function prepareGranular(groups) {
+      for (const note of groups.flatMap(g => g.notes).filter(n => n.kind === "granular")) {
+        // At most five small source renders run at once; cache memory is bounded
+        // even during Infinite listening and repeated exports.
+        note.buffers = await Promise.all(note.sources.map(source => {
+          const key = JSON.stringify(source);
+          if (!granularSources.has(key)) {
+            const pending = renderGranularSource(source).catch(error => { granularSources.delete(key); throw error; });
+            granularSources.set(key, pending);
+            if (granularSources.size > 32) granularSources.delete(granularSources.keys().next().value);
+          }
+          return granularSources.get(key);
+        }));
+      }
+    }
     function planEvent(event, time, version = currentVersion) {
       const random = mulberry32(event.seed);
       const spatial = mulberry32((event.seed ^ 0x57E2E0) >>> 0);
@@ -1830,6 +1907,9 @@
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
+        if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
+          grains: window.OpenModular.granularPlan(event.seed, note.sources.length),
+          sources: note.sources.map(source => planEvent({ seed: source.seed, notes: [source.note] }, 0, 23).notes[0]) };
         const planned = note.kind === "bell"
           ? planBell(note.freq, time, note.duration, note.volume, note.instability, note.tension, random, spatial,
               version === 12 ? 55 : MELODY_FLOOR_HZ)
@@ -1928,12 +2008,19 @@
       state() { return { playing: isPlaying || isEndingNaturally, running: audioContext?.state === "running" }; },
       scheduleBatch(events) {
         if (!isPlaying || !bus || audioContext?.state !== "running" || !events.length) return false;
-        const now = window.OpenModular.clock(), origin = audioContext.currentTime;
-        if (events.some(e => e.at - now < 0.03 || e.at - now > 5)) return false;
-        for (const event of events) renderGroup(audioContext, bus.masterInput, bus.reverbSend, planEvent(event, 0), origin + event.at - now);
-        return true;
+        const request = startRequest, ctx = audioContext, output = bus;
+        const groups = events.map(event => planEvent(event, 0));
+        const schedule = () => {
+          if (request !== startRequest || !isPlaying || ctx !== audioContext || output !== bus || ctx.state !== "running") return false;
+          const now = window.OpenModular.clock(), origin = ctx.currentTime;
+          if (events.some(e => e.at - now < 0.03 || e.at - now > 5)) return false;
+          groups.forEach((group, i) => renderGroup(ctx, output.masterInput, output.reverbSend, group, origin + events[i].at - now));
+          return true;
+        };
+        return hasGranular(groups) ? prepareGranular(groups).then(schedule) : schedule();
       },
       schedule(event) {
+        if (event.notes.some(n => n.kind === "granular")) return api.scheduleBatch([event]);
         if (!isPlaying || !bus || audioContext?.state !== "running") return false;
         const remaining = event.at - window.OpenModular.clock();
         // Never replay a backlog or shift other voices to catch this one up.
@@ -1945,11 +2032,16 @@
       async replay(input) {
         const performance = scorePerformance(input);
         if (!await start(performance.seed, performance.version)) return false;
+        const request = startRequest, granular = hasGranular(performance.groups);
+        if (granular) {
+          await prepareGranular(performance.groups);
+          if (request !== startRequest || disposed || !isPlaying) return false;
+        }
         sessionSnapshot = performance;
         liveCursor = 0;
         liveTimeShift = 0;
         liveNextGroup = nextLiveGroup();
-        sessionStartTime = bus.origin;
+        sessionStartTime = granular ? Math.max(bus.origin, audioContext.currentTime + 0.05) : bus.origin;
         timerInterval = setInterval(scheduler, SCHEDULER_INTERVAL_MS);
         scheduler();
         return true;
@@ -1958,7 +2050,10 @@
         if (isExporting) throw Error("A WAV is already rendering in this window.");
         const performance = scorePerformance(input);
         isExporting = true;
-        try { await renderWavSession(performance); }
+        try {
+          if (hasGranular(performance.groups)) await prepareGranular(performance.groups);
+          if (!disposed) await renderWavSession(performance);
+        }
         finally { isExporting = false; }
       }
     });

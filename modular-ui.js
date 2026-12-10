@@ -45,6 +45,7 @@
       if (me) $("modularLength").value = me.length;
       if (joined && me) message(me.ending ? "Your final note is ringing out." : me.role === "Resting"
         ? "Resting. This window will take its turn." :
+        ensemble.texture === "granular" ? "Fragments of the recent bell melody." :
         `${me.role} · ${ensemble.blockDuration} s chord · ${ensemble.harmony}${me.frequency ? ` · ${me.frequency.toFixed(1)} Hz` : ""}`);
       $("audioHostStatus").textContent = ensemble.audioHost === id
         ? "This window plays the whole ensemble. Keep it open."
@@ -79,7 +80,7 @@
     async function generatePerformance() {
       const recipe = await requestScore("performance");
       if (!recipe?.players?.length) throw Error("Start at least one player first.");
-      const planner = new Worker("modular-export-worker.js?v=modular-31");
+      const planner = new Worker("modular-export-worker.js?v=modular-33");
       try {
         return await new Promise((resolve, reject) => {
           planner.onmessage = ({ data }) => {
@@ -179,7 +180,7 @@
     function connect() {
       if (worker) { worker.port.postMessage({ type: "disconnect" }); worker.port.close(); }
       ready = false;
-      worker = new SharedWorker(new URL("modular-worker.js?v=modular-32", location.href), { name: `open-modular-32-${room}` });
+      worker = new SharedWorker(new URL("modular-worker.js?v=modular-33", location.href), { name: `open-modular-33-${room}` });
       worker.onerror = () => fail("Modular could not connect. Reload this page to try again.");
       worker.port.onmessageerror = () => fail("The ensemble connection failed. Reload to try again.");
       worker.port.onmessage = ({ data }) => {
@@ -203,10 +204,18 @@
             $("modularTone").value = data.tone;
             update();
             break;
-          case "events":
-            if (ensemble.audioHost === id && !audio.scheduleBatch(data.events))
-              stop(audio.state().running ? "This window fell behind. Press Play to restart." : "Audio paused. Press Play to restart.");
+          case "events": {
+            if (ensemble.audioHost !== id) break;
+            const request = revision;
+            (async () => {
+              try {
+                const scheduled = await audio.scheduleBatch(data.events);
+                if (!scheduled && request === revision)
+                  stop(audio.state().running ? "This window fell behind. Press Play to restart." : "Audio paused. Press Play to restart.");
+              } catch (error) { if (request === revision) stop(`Playback stopped. ${error.message}`); }
+            })();
             break;
+          }
           case "groupStopped":
             revision++;
             joined = joining = startingAudio = false;
