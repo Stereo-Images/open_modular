@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 27;
+  const VERSION = 28;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -2101,6 +2101,76 @@
     state(){return {...super.state(),texture:'luminous',activeUpper:[...this.activeUpper],tempo:this.kit?.bpm??null};}
   }
 
+  // Format 28 layers the approved kit over the unchanged format-23 composer.
+  const STEADY_KIT_BPM=90;
+  class SteadyKitEnsemble extends ScaleLeadOrganEnsemble {
+    constructor(options){super(options);this.kitRng=random(this.seed^(42^20261212));this.kitPending=[];this.kitWindow=null;this.kitIndex=0;this.kitSequence=100000;this.kitStopped=false;this.pivotRng=random(this.seed^0x50495654);}
+    exportRecipe(){return {...super.exportRecipe(),planner:'original-steady-kit'};}
+    makeBlock(at){
+      const events=super.makeBlock(at),bell=events.find(e=>e.notes[0].kind==='bell'),bass=events.find(e=>e.notes[0].kind==='bass');
+      const upper=events.filter(e=>['bell','organ'].includes(e.notes[0].kind)).map(e=>pc(Math.round(12*Math.log2(e.notes[0].freq/this.tone))));
+      if(bass&&bass.motion==='chord'&&bass.notes[0].duration>=4&&this.pivotRng()<.55){
+        const old=pc(Math.round(12*Math.log2(bass.notes[0].freq/this.tone)));
+        const choices=[{root:5,tones:[5,9,0,4,7],name:'IVmaj9'},{root:9,tones:[9,0,4,7],name:'vi7'}].filter(p=>p.root!==old&&upper.every(n=>p.tones.includes(n)&&![1,6].includes(pc(n-p.root))));
+        if(choices.length){const pivot=choices[Math.floor(this.pivotRng()*choices.length)],note=bass.notes[0],delay=1.2;
+          let semi=pivot.root-24;while(this.tone*2**(semi/12)<BASS_FLOOR)semi+=12;
+          note.freq=this.tone*2**(semi/12);note.duration-=delay;note.envelope=blockEnvelope(bass.seed,note.duration,false,true);bass.at+=delay;bass.harmony=pivot.name;bass.motion='common-tone-pivot';
+        }
+      }
+      const w=this.kitWindow;
+      if(this.kitIndex===1&&w&&!w.cutAt&&at>=w.start+48&&at<w.start+w.bars*8/3&&bell?.notes[0].production.brightness>=.5){
+        w.cutAt=at;events.push({id:++this.kitSequence,at,seed:0,performer:bell.performer,notes:[{kind:'kit-stop',duration:.005}]});
+      }
+      return events.sort((a,b)=>a.at-b.at||a.id-b.id);
+    }
+
+    plan(now){
+      const result=super.plan(now),horizon=now+1.5,beat=60/STEADY_KIT_BPM;
+      const cutAt=result.events.find(e=>e.notes[0].kind==='kit-stop')?.at;
+      if(cutAt!==undefined)this.kitPending=this.kitPending.filter(e=>e.at<cutAt);
+      const members=[...this.members.values()];
+      if(!members.length)return result;
+      const deadline=Math.max(...members.map(m=>m.deadline));
+      if(!this.kitWindow&&!this.kitStopped){
+        const short=deadline-this.origin<=100;
+        this.kitWindow={start:this.origin+(short?14:106),bars:short?18:24,bar:0};
+      }
+      for(let guard=0;guard<4&&this.kitWindow;guard++){
+        const w=this.kitWindow,at=w.start+w.bar*4*beat;
+        if(at>horizon)break;
+        if(w.bar>=w.bars || w.cutAt && at>=w.cutAt){
+          const presets=[[106,24],[250,30],[418,24]];this.kitIndex++;
+          this.kitWindow=this.kitIndex<3?{start:this.origin+presets[this.kitIndex][0],bars:presets[this.kitIndex][1],bar:0}:
+            {start:w.start+w.bars*4*beat+80+this.kitRng()*40,bars:24+Math.floor(this.kitRng()*7),bar:0};
+          continue;
+        }
+        if(at+4*beat>deadline-20){this.kitWindow=null;this.kitStopped=true;break;}
+        const rng=this.kitRng,owner=members[0].id;
+        // Seed draw order matches the approved percussion audition.
+        for(let j=0;j<4;j++){
+          const seed=Math.floor(rng()*4294967296),velocity=[.58,.50,.54,.50][j]+(rng()-.5)*.035;
+          this.kitPending.push({id:++this.kitSequence,at:at+j*beat,seed,performer:owner,notes:[{kind:'kick',bpm:STEADY_KIT_BPM,duration:.25,velocity,open:false,choke:.012,pan:0,cutoff:160}]});
+        }
+        const steps=rng()<.2?[.5,2.5]:[.5,1.5,2.5,3.5];if(rng()<.3)steps.push(2.75,3);
+        for(const step of steps){
+          const seed=Math.floor(rng()*4294967296),duration=.04+rng()*.035,accent=rng()<.25,velocity=accent?.75+rng()*.2:.18+rng()*.1;
+          const open=accent&&rng()<.3;
+          this.kitPending.push({id:++this.kitSequence,at:at+step*beat,seed,performer:owner,notes:[{kind:'hat',bpm:STEADY_KIT_BPM,duration:open?.2:duration,velocity,accentGain:accent?2.5:1,open,choke:.012,pan:.2,cutoff:accent?11000:7500}]});
+          if(open)this.kitPending.push({id:++this.kitSequence,at:at+(step+.25)*beat,seed:Math.floor(rng()*4294967296),performer:owner,notes:[{kind:'hat',bpm:STEADY_KIT_BPM,duration:.05,velocity:.18+rng()*.1,accentGain:1,open:false,choke:.012,pan:.2,cutoff:7500}]});
+        }
+        w.bar++;
+      }
+      // Missed beats after a suspension are dropped, never played in a burst.
+      const drums=this.kitPending.filter(e=>e.at>=now+.01&&e.at<=horizon&&(cutAt===undefined||e.at<cutAt));
+      this.kitPending=this.kitPending.filter(e=>e.at>horizon&&(cutAt===undefined||e.at<cutAt));
+      result.events.push(...drums);result.events.sort((a,b)=>a.at-b.at||a.id-b.id);
+      this.events.push(...drums);this.events.sort((a,b)=>a.at-b.at||a.id-b.id);
+      return result;
+    }
+    snapshot(now){return {...super.snapshot(now),version:28};}
+    state(){return {...super.state(),tempo:STEADY_KIT_BPM,meter:'4/4'};}
+  }
+
   // The granular return borrows recorded bell gestures, without consuming the
   // ordinary melody, harmony, or sound streams. Most thin passages stay bare.
   const GRANULAR_SPAN = 8.4, GRANULAR_DURATION = 8.65, GRANULAR_BREAK = 12.5;
@@ -2194,7 +2264,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -2210,10 +2280,13 @@
       if (attacks.length >= (input.version >= 18 ? 300 : input.version >= 4 ? MAX_ATTACKS : input.version === 3 ? 64 : 15)) fail();
       attacks.push(e.time);
       const notes = e.notes.map((n, j) => {
-        if (input.version === 27 && ['kick','hat'].includes(n?.kind)) {
-          if(e.notes.length!==1 || !number(n.duration,.005,.5) || !number(n.velocity,.15,1) || typeof n.open!=='boolean' || !number(n.choke,.01,.015) || !number(n.pan,-.5,.5) || !number(n.cutoff,n.kind==='kick'?120:6500,n.kind==='kick'?180:8500))fail();
+        if(input.version>=28&&n?.kind==='kit-stop'){if(e.notes.length!==1||n.duration!==.005)fail();return {kind:'kit-stop',duration:.005};}
+        if (input.version >= 27 && ['kick','hat'].includes(n?.kind)) {
+          if(e.notes.length!==1 || !number(n.duration,.005,.5) || !number(n.velocity,.15,1) || typeof n.open!=='boolean' || !number(n.choke,.01,.015) || !number(n.pan,-.5,.5) || !number(n.cutoff,n.kind==='kick'?120:6500,n.kind==='kick'?180:input.version>=28?12000:8500))fail();
           if(n.windowGain!==undefined&&!number(n.windowGain,.05,1))fail();
-          return {kind:n.kind,duration:n.duration,velocity:n.velocity,open:n.open,choke:n.choke,pan:n.pan,cutoff:n.cutoff,windowGain:n.windowGain??1};
+          if(n.accentGain!==undefined&&(input.version<28||!number(n.accentGain,1,3)))fail();
+          if(n.bpm!==undefined&&(input.version<28||!number(n.bpm,60,180)))fail();
+          return {kind:n.kind,duration:n.duration,velocity:n.velocity,open:n.open,choke:n.choke,pan:n.pan,cutoff:n.cutoff,windowGain:n.windowGain??1,...(n.accentGain!==undefined?{accentGain:n.accentGain}:{}),...(n.bpm!==undefined?{bpm:n.bpm}:{})};
         }
         if (n?.kind === "granular") {
           if (input.version !== 24 || e.notes.length !== 1 || n.duration !== GRANULAR_DURATION ||
@@ -2339,7 +2412,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

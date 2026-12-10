@@ -49,7 +49,7 @@ async function open(page, room) {
 }
 async function scoreControls(page) { await page.locator('.modular-scores').evaluate(e => e.open = true); }
 
-test('one Play synchronizes four distinct held upper bells', async ({ context }) => {
+test('one Play synchronizes the original lead bell and three organ voices', async ({ context }) => {
   const pages=[];
   for(let i=0;i<4;i++){const page=await context.newPage();await open(page,'shared-attacks');pages.push(page);}
   for(const page of pages) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
@@ -66,14 +66,14 @@ test('one Play synchronizes four distinct held upper bells', async ({ context })
     const recording=p.edges.filter(e=>e.destination.stream?.getAudioTracks);
     return {bells,organs,upper,first,outputs:direct.length,recording:recording.length,sharedMix:direct[0].source===recording[0].source};
   });
-  expect(result.bells).toHaveLength(4);
-  expect(result.organs).toHaveLength(0);
+  expect(result.bells).toHaveLength(1);
+  expect(result.organs).toHaveLength(3);
   expect(new Set(result.upper.map(e=>e.at)).size).toBe(1);
   expect(new Set(result.upper.map(e=>e.notes[0].production.bellProfile ?? e.notes[0].production.organProfile)).size).toBe(4);
   expect(new Set(result.upper.map(e=>e.notes[0].production.panStart)).size).toBe(4);
   expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
   for(const e of result.bells)expect(e.notes[0].envelope.attack).toBe(0.005);
-  expect(result.first).toHaveLength(16); // Four independently voiced FM bells; bass enters later.
+  expect(result.first).toHaveLength(24); // Lead FM bell, three organs, and bass.
   expect(result.outputs).toBe(1);expect(result.recording).toBe(1);expect(result.sharedMix).toBe(true);
   for(const page of pages.slice(1)) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
   await expect(pages[0].locator('#audioHostStatus')).toContainText('Keep it open');
@@ -253,11 +253,11 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(27);
+  expect(score.version).toBe(28);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(4);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
-  for (const kind of ['bell', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
-  for (const kind of kinds) expect(['bell', 'bass', 'kick', 'hat']).toContain(kind);
+  for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
+  for (const kind of kinds) expect(['bell', 'organ', 'bass', 'kick', 'hat', 'kit-stop']).toContain(kind);
   // The final figure leaves a breath while the accompaniment finishes its hold.
   expect(Math.max(...score.events.map(e => e.time + e.notes[0].duration))).toBeGreaterThanOrEqual(89.9);
   let last, repeated = 0;
@@ -619,4 +619,14 @@ test('granular scores replay and export reproducible stereo clouds with quiet co
   let endpoint=0;for(let i=wav.length-400;i<wav.length;i+=2)endpoint=Math.max(endpoint,Math.abs(wav.readInt16LE(i)));
   expect(endpoint).toBeLessThanOrEqual(4);expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
   console.log('Granular WAV',{duration,dryEnd,peak,maxDifference:error,endpoint});
+});
+
+test('native kit stop silences an accented open hat and kick without a room tail',async({page})=>{
+ const score={format:'open-modular',version:28,seed:42,tone:121,events:[
+ {time:1,seed:81,performer:'w0',notes:[{kind:'hat',duration:.2,velocity:.9,accentGain:2.5,open:true,choke:.012,pan:.2,cutoff:11000}]},
+ {time:1,seed:82,performer:'w0',notes:[{kind:'kick',duration:.25,velocity:.58,open:false,choke:.012,pan:0,cutoff:160}]},
+ {time:1.06,seed:0,performer:'w0',notes:[{kind:'kit-stop',duration:.005}]}]};
+ await open(page,'native-kit-cut');const download=page.waitForEvent('download');await page.evaluate(s=>OpenModularAudio.export(s),score);const wav=await fs.readFile(await(await download).path());const sr=wav.readUInt32LE(24);let peak=0,after=0;
+ for(let i=44;i<wav.length;i+=2){const v=Math.abs(wav.readInt16LE(i));peak=Math.max(peak,v);if((i-44)/(4*sr)>1.08)after=Math.max(after,v);}
+ expect(peak).toBeGreaterThan(100);expect(peak).toBeLessThan(32767);expect(after).toBeLessThanOrEqual(8);console.log('Native dry cut',{peak,after});
 });

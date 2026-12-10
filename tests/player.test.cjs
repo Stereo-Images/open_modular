@@ -2021,3 +2021,14 @@ test('native hat choke affects every ringing open hat and kit exports determinis
  assert.ok(ctx.nodes.some(n=>n.kind==='filter'&&n.frequency.value===150));
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await p;
 });
+
+test('format-28 hats have quiet stereo taps and a coordinated stop closes their return gains',async()=>{
+ const h=modularAudioHarness(),score={format:'open-modular',version:28,seed:42,tone:121,events:[
+ {time:0,seed:81,performer:'w0',notes:[{kind:'hat',bpm:120,duration:.2,velocity:.9,accentGain:2.5,open:true,choke:.012,pan:.2,cutoff:11000}]},
+ {time:.08,seed:0,performer:'w0',notes:[{kind:'kit-stop',duration:.005}]}]};
+ const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+ for(const delay of[.25,.5])assert.ok(ctx.nodes.some(n=>n.kind==='delay'&&n.delayTime.value===delay));
+ for(const pan of[-.55,.55])assert.ok(ctx.nodes.some(n=>n.kind==='panner'&&n.pan.value===pan));
+ for(const level of[.06,.03]){const gain=ctx.nodes.find(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='set'&&e[1]===level&&e[2]===0));assert.ok(gain);assert.ok(gain.gain.events.some(e=>e[0]==='ramp'&&e[1]===.0001&&Math.abs(e[2]-.085)<1e-8));}
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+});

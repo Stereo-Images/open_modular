@@ -1529,13 +1529,22 @@
   }
 
   // =========================
-  const openHats = new WeakMap();
+  const openHats = new WeakMap(), kitGains = new WeakMap();
   function scheduleKit(ctx, destination, note, time) {
+    if(note.kind==='kit-stop'){
+      for(const old of kitGains.get(ctx)||[])if(old.end>time){
+        if(typeof old.gain.cancelAndHoldAtTime==='function')old.gain.cancelAndHoldAtTime(time);
+        else{old.gain.cancelScheduledValues(time);old.gain.setValueAtTime(Math.max(.0001,old.constant?old.peak:old.peak*Math.pow(.0001/old.peak,Math.max(0,time-old.time)/(old.end-old.time))),time);}
+        old.gain.linearRampToValueAtTime(.0001,time+.005);
+      }
+      kitGains.delete(ctx);openHats.delete(ctx);return;
+    }
     const nodes=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
     const end=time+note.duration, amp=own(ctx.createGain()), filter=own(ctx.createBiquadFilter());
     const pan=own(ctx.createStereoPanner());pan.pan.value=note.pan;
     filter.type='lowpass';filter.frequency.value=note.cutoff;filter.Q.value=.5;
-    const peak=(note.kind==='kick'?.028:.018)*note.velocity*(note.windowGain??1);
+    const peak=(note.kind==='kick'?.028:.018)*note.velocity*(note.windowGain??1)*(note.accentGain??1);
+    kitGains.set(ctx,[...(kitGains.get(ctx)||[]).filter(n=>n.end>time),{gain:amp.gain,time,peak,end}]);
     amp.gain.setValueAtTime(.0001,time);amp.gain.linearRampToValueAtTime(peak,time+.0015);
     amp.gain.exponentialRampToValueAtTime(.0001,end);
     filter.connect(amp);amp.connect(pan);pan.connect(destination);
@@ -1549,7 +1558,7 @@
         for(const old of ringing){
           const g=old.gain;
           if(typeof g.cancelAndHoldAtTime==='function')g.cancelAndHoldAtTime(time);
-          else {g.cancelScheduledValues(time);g.setValueAtTime(Math.max(.0001,old.peak*Math.pow(.0001/old.peak,Math.max(0,time-old.time)/(old.end-old.time))),time);}
+          else {g.cancelScheduledValues(time);g.setValueAtTime(Math.max(.0001,old.constant?old.peak:old.peak*Math.pow(.0001/old.peak,Math.max(0,time-old.time)/(old.end-old.time))),time);}
           g.exponentialRampToValueAtTime(.0001,time+note.choke);
         }
         ringing=[];
@@ -1568,15 +1577,23 @@
       const delay=own(ctx.createDelay(.1)),room=own(ctx.createGain()),lp=own(ctx.createBiquadFilter());
       delay.delayTime.value=.029;room.gain.value=.05;lp.type='lowpass';lp.frequency.value=5500;
       high.connect(delay);delay.connect(lp);lp.connect(room);room.connect(filter);
+      if(note.kitDelay){
+        for(const [seconds,level,position] of [[note.kitBeat/2,.06,-.55],[note.kitBeat,.03,.55]]){
+          const tap=own(ctx.createDelay(1)),tone=own(ctx.createBiquadFilter()),wet=own(ctx.createGain()),stereo=own(ctx.createStereoPanner());
+          tap.delayTime.value=seconds;tone.type='lowpass';tone.frequency.value=6500;stereo.pan.value=position;
+          wet.gain.setValueAtTime(level,time);amp.connect(tap);tap.connect(tone);tone.connect(wet);wet.connect(stereo);stereo.connect(destination);
+          kitGains.get(ctx).push({gain:wet.gain,time,peak:level,end:end+seconds+.03,constant:true});
+        }
+      }
     }
-    registerVoice(ctx,nodes,end+.03);
+    registerVoice(ctx,nodes,end+(note.kitDelay?note.kitBeat+.03:.03));
     if(ctx!==audioContext)spatialStates.get(ctx).nodes.push(...nodes);
   }
 
   function renderGroup(ctx, master, wetSend, group, origin) {
     for (const note of group.notes) {
       const time = origin + note.time;
-      if (note.kind === "kick" || note.kind === "hat") {
+      if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") {
         scheduleKit(ctx, master, note, time);
       } else if (note.kind === "bell") {
         scheduleNote(ctx, master, wetSend, note.freq, time, note.duration, note.volume, 0, 0, note);
@@ -1987,7 +2004,7 @@
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
-        if (note.kind === "kick" || note.kind === "hat") return {...note,time,noiseSeed:event.seed};
+        if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") return {...note,time,noiseSeed:event.seed,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
           grains: window.OpenModular.granularPlan(event.seed, note.sources.length),
           sources: note.sources.map(source => planEvent({ seed: source.seed, notes: [source.note] }, 0, 23).notes[0]) };

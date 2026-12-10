@@ -1,7 +1,7 @@
 /* A shared conductor, with one explicitly started audio host for every voice. */
 "use strict";
-importScripts("modular-core.js?v=modular-37");
-const { LuminousEnsemble, clock } = OpenModular;
+importScripts("modular-core.js?v=modular-38");
+const { SteadyKitEnsemble, clock } = OpenModular;
 const clients = new Map();
 let ensemble = null, host = null, nextId = 0, lastState = 0, performanceLength = null;
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -48,7 +48,7 @@ self.onconnect = ({ ports: [port] }) => {
           const players = [...clients.values()].filter(c => c.config?.available);
           if (!players.some(c => c === client)) throw Error("This player is not ready.");
           if (players.length > OpenModular.MAX_MEMBERS) throw Error("Open at most eight player windows in this room.");
-          ensemble = new LuminousEnsemble({ seed: data.seed >>> 0, tone: data.tone, now });
+          ensemble = new SteadyKitEnsemble({ seed: data.seed >>> 0, tone: data.tone, now });
           host = client.id;
           performanceLength = client.config.length;
           for (const player of players) ensemble.join(player.id, { seed: newSeed(), length: player.config.length, now });

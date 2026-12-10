@@ -1,3 +1,7 @@
+# Current main-player checks
+
+Format 28 preserves the format-23 bell and organ events exactly, with selected compatible delayed bass pivots while adding a seeded intermittent kit. Tests check quarter-note spacing, complete Short/Long/Infinite recipes, polling independence, live four-window orchestration, and full WAV export/save/reload/re-export. Historical format checks below remain in the suite.
+
 # Engineering checks
 
 The main player uses the format-26 rich-phrase planner. New checks compare defining chord-tone coverage with formats 23 and 25, verify whole-bar harmony at 90 BPM in 4/4, and preserve flexible bell timing. All root settings and ensemble sizes are checked for bounded repetition, no dry bell overlap, upper pitch-class separation, and finite completion. Format 25 remains frozen. Checks cover exact melodic returns over changed harmony and bass, sustained common tones, two-phrase harmonic spans, longer breaths after runs, sparse passages, and a thinner closing recall. Simulations cover every root setting, one/two/four/eight windows, pitch-class separation, the four-strike repetition limit, selective metallic accents, finite endings, joins/leaves, scheduler stalls, and deterministic Short/Long/Infinite exports. Historical format-23 and format-24 scores retain their exact generated data.
