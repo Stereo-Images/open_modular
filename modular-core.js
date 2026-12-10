@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 28;
+  const VERSION = 29;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -2104,7 +2104,7 @@
   // Format 28 layers the approved kit over the unchanged format-23 composer.
   const STEADY_KIT_BPM=90;
   class SteadyKitEnsemble extends ScaleLeadOrganEnsemble {
-    constructor(options){super(options);this.kitRng=random(this.seed^(42^20261212));this.kitPending=[];this.kitWindow=null;this.kitIndex=0;this.kitSequence=100000;this.kitStopped=false;this.pivotRng=random(this.seed^0x50495654);}
+    constructor(options){super(options);this.kitBpm=STEADY_KIT_BPM;this.kitRng=random(this.seed^(42^20261212));this.kitPending=[];this.kitWindow=null;this.kitIndex=0;this.kitSequence=100000;this.kitStopped=false;this.pivotRng=random(this.seed^0x50495654);}
     exportRecipe(){return {...super.exportRecipe(),planner:'original-steady-kit'};}
     makeBlock(at){
       const events=super.makeBlock(at),bell=events.find(e=>e.notes[0].kind==='bell'),bass=events.find(e=>e.notes[0].kind==='bass');
@@ -2118,14 +2118,14 @@
         }
       }
       const w=this.kitWindow;
-      if(this.kitIndex===1&&w&&!w.cutAt&&at>=w.start+48&&at<w.start+w.bars*8/3&&bell?.notes[0].production.brightness>=.5){
+      if(this.kitIndex===1&&w&&!w.cutAt&&at>=w.start+48&&at<w.start+w.bars*240/this.kitBpm&&bell?.notes[0].production.brightness>=.5){
         w.cutAt=at;events.push({id:++this.kitSequence,at,seed:0,performer:bell.performer,notes:[{kind:'kit-stop',duration:.005}]});
       }
       return events.sort((a,b)=>a.at-b.at||a.id-b.id);
     }
 
     plan(now){
-      const result=super.plan(now),horizon=now+1.5,beat=60/STEADY_KIT_BPM;
+      const result=super.plan(now),horizon=now+1.5,beat=60/this.kitBpm;
       const cutAt=result.events.find(e=>e.notes[0].kind==='kit-stop')?.at;
       if(cutAt!==undefined)this.kitPending=this.kitPending.filter(e=>e.at<cutAt);
       const members=[...this.members.values()];
@@ -2149,14 +2149,14 @@
         // Seed draw order matches the approved percussion audition.
         for(let j=0;j<4;j++){
           const seed=Math.floor(rng()*4294967296),velocity=[.58,.50,.54,.50][j]+(rng()-.5)*.035;
-          this.kitPending.push({id:++this.kitSequence,at:at+j*beat,seed,performer:owner,notes:[{kind:'kick',bpm:STEADY_KIT_BPM,duration:.25,velocity,open:false,choke:.012,pan:0,cutoff:160}]});
+          this.kitPending.push({id:++this.kitSequence,at:at+j*beat,seed,performer:owner,notes:[{kind:'kick',bpm:this.kitBpm,duration:.25,velocity,open:false,choke:.012,pan:0,cutoff:160}]});
         }
         const steps=rng()<.2?[.5,2.5]:[.5,1.5,2.5,3.5];if(rng()<.3)steps.push(2.75,3);
         for(const step of steps){
           const seed=Math.floor(rng()*4294967296),duration=.04+rng()*.035,accent=rng()<.25,velocity=accent?.75+rng()*.2:.18+rng()*.1;
           const open=accent&&rng()<.3;
-          this.kitPending.push({id:++this.kitSequence,at:at+step*beat,seed,performer:owner,notes:[{kind:'hat',bpm:STEADY_KIT_BPM,duration:open?.2:duration,velocity,accentGain:accent?2.5:1,open,choke:.012,pan:.2,cutoff:accent?11000:7500}]});
-          if(open)this.kitPending.push({id:++this.kitSequence,at:at+(step+.25)*beat,seed:Math.floor(rng()*4294967296),performer:owner,notes:[{kind:'hat',bpm:STEADY_KIT_BPM,duration:.05,velocity:.18+rng()*.1,accentGain:1,open:false,choke:.012,pan:.2,cutoff:7500}]});
+          this.kitPending.push({id:++this.kitSequence,at:at+step*beat,seed,performer:owner,notes:[{kind:'hat',bpm:this.kitBpm,duration:open?.2:duration,velocity,accentGain:accent?2.5:1,open,choke:.012,pan:.2,cutoff:accent?11000:7500}]});
+          if(open)this.kitPending.push({id:++this.kitSequence,at:at+(step+.25)*beat,seed:Math.floor(rng()*4294967296),performer:owner,notes:[{kind:'hat',bpm:this.kitBpm,duration:.05,velocity:.18+rng()*.1,accentGain:1,open:false,choke:.012,pan:.2,cutoff:7500}]});
         }
         w.bar++;
       }
@@ -2168,7 +2168,13 @@
       return result;
     }
     snapshot(now){return {...super.snapshot(now),version:28};}
-    state(){return {...super.state(),tempo:STEADY_KIT_BPM,meter:'4/4'};}
+    state(){return {...super.state(),tempo:this.kitBpm,meter:'4/4'};}
+  }
+
+  class SeedTempoKitEnsemble extends SteadyKitEnsemble {
+    constructor(options){super(options);this.kitBpm=78+Math.floor(random(this.seed^0x54454d50)()*27);}
+    exportRecipe(){return {...super.exportRecipe(),planner:'seed-tempo-kit'};}
+    snapshot(now){return {...super.snapshot(now),version:29};}
   }
 
   // The granular return borrows recorded bell gestures, without consuming the
@@ -2264,7 +2270,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -2412,7 +2418,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);
