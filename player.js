@@ -352,10 +352,15 @@
   let cleanupInterval = null;
   let startRequest = 0;
   const activeVoices = new Set();
+  const offlineVoices = new WeakMap();
   // Allow the per-voice lowpass to settle before disconnecting its output.
   const VOICE_SETTLE_SECONDS = 0.1;
 
   function registerVoice(ctx, nodes, endTime) {
+    if (offlineVoices.has(ctx)) {
+      offlineVoices.get(ctx).push({ nodes, releaseAt: endTime + 1 });
+      return;
+    }
     if (ctx !== audioContext || !bus) return;
     activeVoices.add({ nodes, releaseAt: endTime + VOICE_SETTLE_SECONDS });
     bus.lastVoiceEnd = Math.max(bus.lastVoiceEnd, endTime + VOICE_SETTLE_SECONDS);
@@ -1334,6 +1339,10 @@
     const end = time + duration;
     gain.setValueAtTime(0, time);
     gain.linearRampToValueAtTime(peak, time + envelope.attack);
+    if (envelope.swell !== undefined) {
+      gain.linearRampToValueAtTime(peak * envelope.swell, time + envelope.attack + envelope.hold * 0.6);
+      gain.linearRampToValueAtTime(peak, time + envelope.attack + envelope.hold);
+    }
     gain.setValueAtTime(peak, time + envelope.attack + envelope.hold);
     gain.exponentialRampToValueAtTime(Math.min(0.00001, peak), end - 0.01);
     gain.linearRampToValueAtTime(0, end);
@@ -1751,7 +1760,7 @@
     const offlineReturn = offlineCtx.createGain();
     offlineReturn.gain.value = REVERB_RETURN_LEVEL;
 
-    let renderedBuffer, offlineResonators;
+    let renderedBuffer, offlineResonators, renderingFailure;
     try {
       const masterInput = sessionSnapshot.highpass ? createHighpass(offlineCtx, 12, ownHighpass) : offlineMaster;
       if (sessionSnapshot.highpass) masterInput.connect(offlineMaster);
@@ -1766,12 +1775,37 @@
       highpassOutput(offlineCtx, offlineReverbLP, sessionSnapshot.highpass ? 40 : 0, ownHighpass).connect(offlineReturn);
       offlineReturn.connect(masterInput);
       automateMix(offlineMaster, offlineSend, 0, sessionSnapshot.density);
-      for (const group of sessionSnapshot.groups) renderGroup(offlineCtx, masterInput, offlineSend, group, 0);
+      if (sessionSnapshot.modular && sessionSnapshot.version >= 25) {
+        // Keep a bounded amount of future sound in the graph, retaining one
+        // continuous room and modulation clock throughout a long render.
+        offlineVoices.set(offlineCtx, []);
+        let rejectRendering;
+        renderingFailure = new Promise((resolve, reject) => { rejectRendering = reject; });
+        let cursor = 0;
+        const scheduleUntil = end => {
+          while (cursor < sessionSnapshot.groups.length && sessionSnapshot.groups[cursor].time < end)
+            renderGroup(offlineCtx, masterInput, offlineSend, sessionSnapshot.groups[cursor++], 0);
+        };
+        scheduleUntil(30);
+        for (let boundary = 25; boundary < exportDuration; boundary += 25) {
+          offlineCtx.suspend(boundary).then(() => {
+            const voices = offlineVoices.get(offlineCtx);
+            for (const voice of voices) if (voice.releaseAt < offlineCtx.currentTime)
+              for (const node of voice.nodes) node.disconnect();
+            offlineVoices.set(offlineCtx, voices.filter(v => v.releaseAt >= offlineCtx.currentTime));
+            scheduleUntil(boundary + 30);
+            exportStatus(`Rendering WAV · ${Math.floor(100 * boundary / exportDuration)}%`);
+            return offlineCtx.resume();
+          }).catch(rejectRendering);
+        }
+      } else for (const group of sessionSnapshot.groups) renderGroup(offlineCtx, masterInput, offlineSend, group, 0);
       exportStatus("Rendering WAV");
-      renderedBuffer = await offlineCtx.startRendering();
+      const rendering = offlineCtx.startRendering();
+      renderedBuffer = await (renderingFailure ? Promise.race([rendering, renderingFailure]) : rendering);
     } finally {
       offlineResonators?.dispose();
       disposeNoteDrift(offlineCtx);
+      offlineVoices.delete(offlineCtx);
       for (const node of highpasses) node.disconnect();
     }
     if (disposed) return;
@@ -1966,6 +2000,11 @@
                 frequency: note.freq * 2 ** ((i ? 1 : -1) * profile.spread * (0.96 + variation() * 0.08) / 1200)
               }));
               planned.totalAmp = 1;
+            }
+            if (version >= 25 && note.production.strikeColor !== undefined) {
+              const color = note.production.strikeColor;
+              planned.filterCutoff = Math.min(6000, planned.filterCutoff * (1 + color * 1.2));
+              for (const voice of planned.voices) voice.modIndex *= 0.92 + color * 0.85;
             }
           }
         }

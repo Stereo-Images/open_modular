@@ -346,7 +346,7 @@ test('one Play starts configured windows, one host emits batches, and host loss 
   const sandbox = {
     self: {}, performance: { timeOrigin: 0, now: () => now * 1000 },
     crypto: { getRandomValues(a) { a[0] = seed++; return a; } }, Uint32Array,
-    setInterval(fn) { tick = fn; }, console
+    setInterval(fn) { tick = fn; }, console, structuredClone
   };
   sandbox.globalThis = sandbox;
   const context = vm.createContext(sandbox);

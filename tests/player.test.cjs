@@ -65,6 +65,10 @@ function harness(source = fs.readFileSync(path.join(__dirname, '../player.js'), 
     startRendering() {
       return new Promise((resolve, reject) => { this.resolve = resolve; this.reject = reject; });
     }
+    suspend(time) {
+      this.suspensions ||= [];
+      return new Promise((resolve, reject) => this.suspensions.push({ time, resolve, reject }));
+    }
   }
   class Recorder {
     static isTypeSupported() { return true; }
@@ -1955,4 +1959,39 @@ test('melodic lead bell and separate organ voices retain identical live/export p
  const air=ctx.nodes.filter(n=>n.kind==='bufferSource'&&n.loop);assert.equal(air.length,3);assert.equal(new Set(air.map(n=>n.buffer.getChannelData(0)[0])).size,3);
  const shelves=ctx.nodes.filter(n=>n.kind==='filter'&&n.type==='highshelf'&&n.frequency.value===1800);assert.equal(shelves.length,3);assert.ok(shelves.every(n=>n.gain.value===3));
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;live.sandbox.OpenModularAudio.stop();
+});
+
+test('phrase color, swells and sustained voices agree between live and queued export through every boundary', async () => {
+ const core=require('../modular-core'),e=new core.RememberingEnsemble({seed:42,tone:121,now:0});
+ for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'short',now:0});
+ for(let i=0;i<650;i++)e.plan(i/5);
+ const score=core.validateScore(e.snapshot(130)),live=modularAudioHarness(),offline=modularAudioHarness();
+ await live.sandbox.OpenModularAudio.start(42,25);
+ for(const event of score.events){
+  live.contexts[0].currentTime=event.time;
+  live.sandbox.OpenModular.clock=()=>event.time;
+  assert.ok(live.sandbox.OpenModularAudio.schedule({...event,at:2.5+event.time}));
+ }
+ const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
+ assert.ok(ctx.suspensions.length>=3);
+ const before=ctx.nodes.length;
+ for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
+ assert.ok(ctx.nodes.length>before,'later phrases are scheduled during rendering');
+ assert.ok(ctx.nodes.some(n=>n.kind==='oscillator'&&n.frequency.value>10&&n.disconnected),'finished voices are disconnected');
+ assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
+ assert.ok(score.events.some(e=>e.notes[0].kind==='organ'&&e.notes[0].duration>12));
+ assert.ok(score.events.some(e=>e.notes[0].production.strikeColor>.7));
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ live.sandbox.OpenModularAudio.stop();
+});
+
+test('queued export reports scheduling failure and permits a fresh export', async () => {
+ const core=require('../modular-core'),e=new core.RememberingEnsemble({seed:42,tone:121,now:0});
+ e.join('w0',{seed:81,length:'short',now:0});for(let i=0;i<650;i++)e.plan(i/5);
+ const score=core.validateScore(e.snapshot(130)),h=modularAudioHarness();
+ const failed=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+ ctx.suspensions[0].reject(Error('suspend failed'));
+ await assert.rejects(failed,/suspend failed/);
+ const retry=h.sandbox.OpenModularAudio.export(score),fresh=h.contexts[1];
+ fresh.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await retry;
 });

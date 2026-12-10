@@ -73,7 +73,7 @@ test('one Play synchronizes one lead bell and three independent organ voices', a
   expect(new Set(result.upper.map(e=>e.notes[0].production.panStart)).size).toBe(4);
   expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
   for(const e of result.bells)expect(e.notes[0].envelope.attack).toBe(0.005);
-  expect(result.first).toHaveLength(24); // four bell oscillators, eighteen organ harmonics, and two bass oscillators
+  expect(result.first).toHaveLength(22); // Four bell oscillators and eighteen organ harmonics; bass enters later.
   expect(result.outputs).toBe(1);expect(result.recording).toBe(1);expect(result.sharedMix).toBe(true);
   for(const page of pages.slice(1)) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
   await expect(pages[0].locator('#audioHostStatus')).toContainText('Keep it open');
@@ -250,12 +250,13 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(23);
+  expect(score.version).toBe(25);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(4);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass']) expect(kinds.has(kind)).toBe(true);
   for (const kind of kinds) expect(['bell', 'organ', 'bass']).toContain(kind);
-  expect(score.events.at(-1).time).toBeGreaterThan(80);
+  // The final figure leaves a breath while the accompaniment finishes its hold.
+  expect(Math.max(...score.events.map(e => e.time + e.notes[0].duration))).toBeGreaterThanOrEqual(89.9);
   let last, repeated = 0;
   for (const event of score.events.filter(e => e.notes[0].kind === 'bell')) {
     const f = event.notes[0].freq;
@@ -485,6 +486,46 @@ test('melodic lead bell and organ blocks export evolving stereo audio reproducib
  expect(endpoint).toBeLessThanOrEqual(4);
  expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
  console.log('Chord block PCM',{peak,duration,dryEnd,maxDifference,stereoRatio:stereo/signal});
+});
+
+test('phrase exports preserve long holds and the continuous room across render batches', async ({ page }) => {
+  test.setTimeout(180000);
+  const { RememberingEnsemble } = require('../../modular-core');
+  const e = new RememberingEnsemble({ seed: 42, tone: 121, now: 0 });
+  for (let i = 0; i < 4; i++) e.join('w' + i, { seed: 81 + i * 136, length: 'short', now: 0 });
+  for (let tick = 0; tick < 220; tick++) e.plan(tick / 5);
+  const score = validateScore(e.snapshot(44));
+  expect(score.events.some(e => e.notes[0].kind === 'organ' && e.time < 25 && e.time + e.notes[0].duration > 25)).toBe(true);
+  const render = async () => {
+    await open(page, 'phrase-export');
+    const download = page.waitForEvent('download');
+    await page.evaluate(score => OpenModularAudio.export(score), score);
+    return fs.readFile(await (await download).path());
+  };
+  const queued = await render();
+  const source = await fs.readFile(require.resolve('../../player.js'), 'utf8');
+  const marker = 'if (sessionSnapshot.modular && sessionSnapshot.version >= 25) {';
+  expect(source.includes(marker)).toBe(true);
+  await page.route('**/player.js*', route => route.fulfill({ contentType: 'text/javascript', body: source.replace(marker, 'if (false) {') }));
+  const upfront = await render();
+  expect(queued.length).toBe(upfront.length);
+  let difference = 0, peak = 0, signal = 0, stereo = 0;
+  for (let i = 44; i < queued.length; i += 2) {
+    const a = queued.readInt16LE(i), b = upfront.readInt16LE(i);
+    difference = Math.max(difference, Math.abs(a - b)); peak = Math.max(peak, Math.abs(a)); signal += a * a;
+  }
+  for (let i = 44; i < queued.length; i += 4) stereo += (queued.readInt16LE(i) - queued.readInt16LE(i + 2)) ** 2;
+  expect(difference).toBeLessThanOrEqual(3);
+  expect(peak).toBeGreaterThan(500); expect(peak).toBeLessThan(32767);
+  expect(stereo).toBeGreaterThan(signal * .01);
+  const dryEnd = Math.max(...score.events.map(e => e.time + e.notes[0].duration));
+  const duration = (queued.length - 44) / (44100 * 4);
+  expect(duration).toBeGreaterThanOrEqual(dryEnd + 2);
+  let endpoint = 0;
+  for (let i = queued.length - 400; i < queued.length; i += 2) endpoint = Math.max(endpoint, Math.abs(queued.readInt16LE(i)));
+  expect(endpoint).toBeLessThanOrEqual(4);
+  expect(await page.evaluate(() => modularProbe.errors)).toEqual([]);
+  console.log('Phrase export PCM', { difference, peak, duration, dryEnd, endpoint });
 });
 
 function granularFixture() {

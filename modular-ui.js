@@ -46,7 +46,7 @@
       if (joined && me) message(me.ending ? "Your final note is ringing out." : me.role === "Resting"
         ? "Resting. This window will take its turn." :
         ensemble.texture === "granular" ? "Fragments of the recent bell melody." :
-        `${me.role} · ${ensemble.blockDuration} s chord · ${ensemble.harmony}${me.frequency ? ` · ${me.frequency.toFixed(1)} Hz` : ""}`);
+        `${me.role} · ${ensemble.texture === "phrases" ? "Bell phrases" : `${ensemble.blockDuration} s chord`} · ${ensemble.harmony}${me.frequency ? ` · ${me.frequency.toFixed(1)} Hz` : ""}`);
       $("audioHostStatus").textContent = ensemble.audioHost === id
         ? "This window plays the whole ensemble. Keep it open."
         : ensemble.audioHost ? "Sound plays from the window where you pressed Play." : "One Play starts all open players in this room.";
@@ -80,7 +80,7 @@
     async function generatePerformance() {
       const recipe = await requestScore("performance");
       if (!recipe?.players?.length) throw Error("Start at least one player first.");
-      const planner = new Worker("modular-export-worker.js?v=modular-34");
+      const planner = new Worker("modular-export-worker.js?v=modular-35");
       try {
         return await new Promise((resolve, reject) => {
           planner.onmessage = ({ data }) => {
@@ -125,7 +125,7 @@
       update();
       try {
         const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-        if (!await audio.start(seed, 23) || request !== revision) return;
+        if (!await audio.start(seed, 25) || request !== revision) return;
         configure();
         post({ type: "play", tone, seed });
       } catch (error) { if (request === revision) stop(error.message); }
@@ -180,7 +180,7 @@
     function connect() {
       if (worker) { worker.port.postMessage({ type: "disconnect" }); worker.port.close(); }
       ready = false;
-      worker = new SharedWorker(new URL("modular-worker.js?v=modular-34", location.href), { name: `open-modular-34-${room}` });
+      worker = new SharedWorker(new URL("modular-worker.js?v=modular-35", location.href), { name: `open-modular-35-${room}` });
       worker.onerror = () => fail("Modular could not connect. Reload this page to try again.");
       worker.port.onmessageerror = () => fail("The ensemble connection failed. Reload to try again.");
       worker.port.onmessage = ({ data }) => {
