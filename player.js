@@ -1216,6 +1216,23 @@
     const soundDuration = varied && envelope.shape === "swell-short" ? envelope.attack + envelope.decay : duration;
 
     const spatialInput = createNoteDrift(ctx, destination, wetSend, time, duration, note.pan, note.panStart, note.highpassHz, note.roomSend);
+    if (note.digitalClick) {
+      // An intentional hard edit: jump from zero to a nonzero sample, then
+      // cut back to zero a fraction of a millisecond later. Bell identity
+      // controls its width and level. This is a discontinuity, not noise.
+      // Keep it dry and at the bell's pan position so it reads as an onset.
+      const source = trackNode(ctx, ctx.createBufferSource());
+      const frames = Math.ceil(ctx.sampleRate * note.digitalClick.duration);
+      const buffer = ctx.createBuffer(1, frames, ctx.sampleRate);
+      const samples = buffer.getChannelData(0);
+      samples.fill(note.digitalClick.polarity);
+      source.buffer = buffer;
+      const gain = trackNode(ctx, ctx.createGain()); gain.gain.value = volume * note.digitalClick.level;
+      const pan = trackNode(ctx, ctx.createStereoPanner()); pan.pan.value = note.panStart ?? note.pan ?? 0;
+      source.connect(gain); gain.connect(pan); pan.connect(destination);
+      source.start(time); source.stop(time + frames / ctx.sampleRate);
+      registerVoice(ctx, [source, gain, pan], time + frames / ctx.sampleRate);
+    }
     voices.forEach(voice => {
       const carrier = trackNode(ctx, ctx.createOscillator());
       const modulator = trackNode(ctx, ctx.createOscillator());
@@ -1853,6 +1870,15 @@
         if (version >= 18 && note.fmEnvelope) planned.fmEnvelope = note.fmEnvelope.map(p => ({ ...p }));
         if (version >= 18 && note.production?.roomSend !== undefined) planned.roomSend = note.production.roomSend;
         if (version >= 19 && note.production?.strikeCutoff !== undefined) planned.strikeCutoff = note.production.strikeCutoff;
+        if (version >= 21 && note.kind === "bell" && note.envelope?.shape === "chord-strike") {
+          const profile = window.OpenModular.BELL_PROFILES[note.production.bellProfile];
+          const click = mulberry32((event.seed ^ 0x434C494B) >>> 0);
+          planned.digitalClick = {
+            duration: (0.0002 + 0.00045 * (1 - profile.cutoff / 6)) * (0.94 + click() * 0.12),
+            level: (0.16 + 0.08 * profile.balance) * (0.94 + click() * 0.12),
+            polarity: click() < 0.5 ? -1 : 1
+          };
+        }
         if (version >= 15 && note.kind === "bell" && note.envelope) planned.conductorEnvelope = true;
         // Follow each fundamental: remove rumble, while keeping even E0
         // within about half a dB of its dry level at this stage.

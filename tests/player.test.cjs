@@ -1972,3 +1972,16 @@ test('phrase strike transients, FM motion, pan, bass and organ share exact live/
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  live.sandbox.OpenModularAudio.stop();live.advance(0.2);
 });
+
+test('hard-cut clicks start at the bell onset, stay dry and panned, and match live/export',async()=>{
+ const core=require('../modular-core'),e=new core.GentleEnsemble({seed:42,tone:121,now:0});
+ for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'short',now:0});e.plan(1);
+ const score=core.validateScore(e.snapshot(3));
+ const live=modularAudioHarness(),offline=modularAudioHarness();await live.sandbox.OpenModularAudio.start(42,21);
+ live.sandbox.OpenModularAudio.scheduleBatch(score.events.map(e=>({...e,at:e.time+2.5})));
+ const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
+ const clicks=(ctx,origin=0)=>ctx.nodes.filter(n=>n.kind==='bufferSource'&&n.buffer?.duration<.001).map(n=>({start:n.startTime-origin,stop:n.stopTime-origin,samples:Array.from(n.buffer.getChannelData(0)),gain:n.connections[0].gain.value,pan:n.connections[0].connections[0].pan.value,outputs:n.connections[0].connections[0].connections.length}));
+ const rendered=clicks(ctx);assert.equal(rendered.length,4);assert.ok(new Set(rendered.map(x=>x.samples.length)).size>1);const played=clicks(live.contexts[0],2.5);
+ for(let i=0;i<4;i++){assert.equal(rendered[i].start,0);assert.ok(Math.abs(rendered[i].stop-played[i].stop)<1e-9);assert.deepEqual(rendered[i].samples,played[i].samples);assert.ok(rendered[i].samples.every(x=>x===rendered[i].samples[0]&&Math.abs(x)===1));assert.equal(rendered[i].gain,played[i].gain);assert.ok(rendered[i].gain>0&&rendered[i].gain<score.events[i].notes[0].volume*.26);assert.equal(rendered[i].pan,score.events[i].notes[0].production.panStart);assert.equal(rendered[i].outputs,1);}
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;live.sandbox.OpenModularAudio.stop();
+});

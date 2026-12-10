@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 20;
+  const VERSION = 21;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -1409,7 +1409,9 @@
 
   // Version 19 adds phrase memory without rewriting historical block recipes.
   const PHRASE_CHORDS = [...BLOCK_CHORDS, ...CHORDS.filter(c => ["I", "IVmaj7", "Isus4"].includes(c.name)),
-    { name: "I5", tones: [0, 7] }, { name: "iv6", tones: [5, 8, 0, 2] }];
+    { name: "I5", tones: [0, 7] }, { name: "iv6", tones: [5, 8, 0, 2] },
+    { name: "I6", tones: [0, 4, 7, 9] }, { name: "vi7", tones: [9, 0, 4, 7] },
+    { name: "IIsus4add9", tones: [2, 7, 9, 4] }, { name: "V6sus4", tones: [7, 0, 2, 4] }];
   const phraseChord = name => PHRASE_CHORDS.find(c => c.name === name);
   function phraseVoicings(tone, chord, bass, count) {
     // Reserve the bass pitch class where possible. A bare fifth deliberately
@@ -1651,6 +1653,26 @@
       }
       return events.sort((a, b) => a.at - b.at || a.id - b.id);
     }
+    snapshot(now) { return { ...super.snapshot(now), version: 20 }; }
+  }
+
+  // New performances use one compatible pentatonic collection throughout.
+  // Previous phrase and staggered recipes retain their original harmony.
+  class GentleEnsemble extends StaggeredEnsemble {
+    beginPhrase(at) {
+      super.beginPhrase(at);
+      const mapping = { Imaj9: ["I6/9", 0], "I6/9": ["I6/9", 0],
+        ii9: ["IIsus4add9", 2], vi9: ["vi7", 9], V9sus4: ["V6sus4", 7],
+        IVmaj9: ["I6", 0], IVmaj7: ["I6", 0], iv6: ["vi7", 9],
+        Isus4: ["V6sus4", 7], I: ["I", 0], I5: ["I5", 0] };
+      this.phrase = this.phrase.map(stage => {
+        const [name, bass] = mapping[stage.name];
+        return { ...stage, name, bass, top: stage.top === 5 ? 4 : stage.top,
+          role: stage.role === "borrowed" ? "hover" : stage.role,
+          room: 0.30 };
+      });
+    }
+    exportRecipe() { return { ...super.exportRecipe(), planner: "gentle" }; }
     snapshot(now) { return { ...super.snapshot(now), version: VERSION }; }
   }
 
@@ -1669,7 +1691,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -1786,7 +1808,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, PhraseEnsemble, StaggeredEnsemble, PHRASE_CHORDS, phraseVoicings, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, PhraseEnsemble, StaggeredEnsemble, GentleEnsemble, PHRASE_CHORDS, phraseVoicings, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);
