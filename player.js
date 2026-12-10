@@ -1775,7 +1775,7 @@
       highpassOutput(offlineCtx, offlineReverbLP, sessionSnapshot.highpass ? 40 : 0, ownHighpass).connect(offlineReturn);
       offlineReturn.connect(masterInput);
       automateMix(offlineMaster, offlineSend, 0, sessionSnapshot.density);
-      if (sessionSnapshot.modular && sessionSnapshot.version >= 25) {
+      if (sessionSnapshot.modular && sessionSnapshot.version >= 25 && typeof offlineCtx.suspend === "function" && typeof offlineCtx.resume === "function") {
         // Keep a bounded amount of future sound in the graph, retaining one
         // continuous room and modulation clock throughout a long render.
         offlineVoices.set(offlineCtx, []);

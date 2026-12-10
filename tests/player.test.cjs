@@ -1961,12 +1961,12 @@ test('melodic lead bell and separate organ voices retain identical live/export p
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;live.sandbox.OpenModularAudio.stop();
 });
 
-test('phrase color, swells and sustained voices agree between live and queued export through every boundary', async () => {
- const core=require('../modular-core'),e=new core.RememberingEnsemble({seed:42,tone:121,now:0});
+for (const version of [25,26]) test(`format-${version} phrase color, swells and sustained voices agree between live and queued export`, async () => {
+ const core=require('../modular-core'),Composer=version===25?core.RememberingEnsemble:core.RichPhraseEnsemble,e=new Composer({seed:42,tone:121,now:0});
  for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'short',now:0});
  for(let i=0;i<650;i++)e.plan(i/5);
  const score=core.validateScore(e.snapshot(130)),live=modularAudioHarness(),offline=modularAudioHarness();
- await live.sandbox.OpenModularAudio.start(42,25);
+ await live.sandbox.OpenModularAudio.start(42,version);
  for(const event of score.events){
   live.contexts[0].currentTime=event.time;
   live.sandbox.OpenModular.clock=()=>event.time;
@@ -1994,4 +1994,19 @@ test('queued export reports scheduling failure and permits a fresh export', asyn
  await assert.rejects(failed,/suspend failed/);
  const retry=h.sandbox.OpenModularAudio.export(score),fresh=h.contexts[1];
  fresh.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await retry;
+});
+
+test('browsers without offline suspension export the same complete phrase score upfront', async () => {
+ const core=require('../modular-core'),e=new core.RichPhraseEnsemble({seed:42,tone:121,now:0});
+ for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'short',now:0});
+ for(let i=0;i<650;i++)e.plan(i/5);
+ const score=core.validateScore(e.snapshot(130)),fallback=modularAudioHarness(),queued=modularAudioHarness();
+ fallback.sandbox.OfflineAudioContext.prototype.suspend=undefined;
+ const a=fallback.sandbox.OpenModularAudio.export(score),b=queued.sandbox.OpenModularAudio.export(score);
+ const upfront=fallback.contexts[0],ctx=queued.contexts[0];
+ assert.equal(upfront.suspensions,undefined);
+ for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
+ assert.deepEqual(voiceControls(upfront),voiceControls(ctx));
+ for(const c of[upfront,ctx])c.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));
+ await Promise.all([a,b]);
 });

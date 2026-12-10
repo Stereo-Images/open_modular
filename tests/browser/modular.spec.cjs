@@ -73,7 +73,7 @@ test('one Play synchronizes one lead bell and three independent organ voices', a
   expect(new Set(result.upper.map(e=>e.notes[0].production.panStart)).size).toBe(4);
   expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
   for(const e of result.bells)expect(e.notes[0].envelope.attack).toBe(0.005);
-  expect(result.first).toHaveLength(22); // Four bell oscillators and eighteen organ harmonics; bass enters later.
+  expect(result.first).toHaveLength(24); // Four bell oscillators, eighteen organ harmonics and two bass oscillators.
   expect(result.outputs).toBe(1);expect(result.recording).toBe(1);expect(result.sharedMix).toBe(true);
   for(const page of pages.slice(1)) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
   await expect(pages[0].locator('#audioHostStatus')).toContainText('Keep it open');
@@ -164,6 +164,9 @@ for (const length of ['short', 'long', 'infinite']) test(`new windows inherit ${
   await open(page, 'inherit-' + length);
   await page.locator('#modularLength').selectOption(length);
   await page.locator('#modularPlay').click();
+  // AudioContext.resume can be slower in Firefox. A window opened before the
+  // group starts is an existing manual participant, not a later inherited one.
+  await expect(page.locator('#ensembleStatus')).toHaveText('1 voice · 121 Hz');
   const second = await context.newPage();
   await second.goto('/modular.html?room=inherit-' + length);
   await expect(second.locator('#ensembleStatus')).toHaveText('2 voices · 121 Hz');
@@ -250,7 +253,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(25);
+  expect(score.version).toBe(26);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(4);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass']) expect(kinds.has(kind)).toBe(true);
@@ -504,18 +507,21 @@ test('phrase exports preserve long holds and the continuous room across render b
   };
   const queued = await render();
   const source = await fs.readFile(require.resolve('../../player.js'), 'utf8');
-  const marker = 'if (sessionSnapshot.modular && sessionSnapshot.version >= 25) {';
+  const marker = 'if (sessionSnapshot.modular && sessionSnapshot.version >= 25 && typeof offlineCtx.suspend === "function" && typeof offlineCtx.resume === "function") {';
   expect(source.includes(marker)).toBe(true);
   await page.route('**/player.js*', route => route.fulfill({ contentType: 'text/javascript', body: source.replace(marker, 'if (false) {') }));
   const upfront = await render();
   expect(queued.length).toBe(upfront.length);
-  let difference = 0, peak = 0, signal = 0, stereo = 0;
+  let difference = 0, peak = 0, signal = 0, stereo = 0, error = 0;
   for (let i = 44; i < queued.length; i += 2) {
     const a = queued.readInt16LE(i), b = upfront.readInt16LE(i);
-    difference = Math.max(difference, Math.abs(a - b)); peak = Math.max(peak, Math.abs(a)); signal += a * a;
+    difference = Math.max(difference, Math.abs(a - b)); peak = Math.max(peak, Math.abs(a)); signal += a * a; error += (a - b) ** 2;
   }
   for (let i = 44; i < queued.length; i += 4) stereo += (queued.readInt16LE(i) - queued.readInt16LE(i + 2)) ** 2;
-  expect(difference).toBeLessThanOrEqual(3);
+  // WebKit's graph-building paths can differ by four PCM steps at individual
+  // samples; the total RMS difference must still stay below one PCM step.
+  expect(difference).toBeLessThanOrEqual(4);
+  expect(Math.sqrt(error / ((queued.length - 44) / 2))).toBeLessThanOrEqual(1);
   expect(peak).toBeGreaterThan(500); expect(peak).toBeLessThan(32767);
   expect(stereo).toBeGreaterThan(signal * .01);
   const dryEnd = Math.max(...score.events.map(e => e.time + e.notes[0].duration));

@@ -1,15 +1,16 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-35");
+importScripts("modular-core.js?v=modular-36");
 self.onmessage = ({ data }) => {
   try {
     // Historical handoffs reserve a closing minute; blocks reserve the final room tail.
     const legacy = data.planner === "handoff";
     const leadOrgan = data.planner === "lead-organ";
     const scaleLead = data.planner === "scale-lead-organ";
+    const rich = data.planner === "rich-phrases";
     const remembering = data.planner === "remembering-phrases";
     const granular = data.planner === "granular-lead-organ";
-    const Planner = remembering ? OpenModular.RememberingEnsemble : granular ? OpenModular.GranularLeadOrganEnsemble : scaleLead ? OpenModular.ScaleLeadOrganEnsemble : leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
+    const Planner = rich ? OpenModular.RichPhraseEnsemble : remembering ? OpenModular.RememberingEnsemble : granular ? OpenModular.GranularLeadOrganEnsemble : scaleLead ? OpenModular.ScaleLeadOrganEnsemble : leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
     const ensemble = new Planner({ seed: data.seed, tone: data.tone, now: 0, durationLimit: legacy ? 1740 : 1770 });
     for (const player of data.players) {
       ensemble.join(player.id, { seed: player.seed, length: player.length, now: 0 });
@@ -23,7 +24,7 @@ self.onmessage = ({ data }) => {
     if (!events.length) throw Error("No notes were generated.");
     const included = events.filter(e => e.at <= 1800);
     const origin = included[0].at;
-    const score = { format: "open-modular", version: remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
+    const score = { format: "open-modular", version: rich ? 26 : remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
       events: included.map(({ at, ...event }) => ({ ...event, time: at - origin })) };
     self.postMessage({ score: OpenModular.validateScore(score) });
   } catch (error) { self.postMessage({ error: error.message }); }

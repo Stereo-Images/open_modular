@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 25;
+  const VERSION = 26;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -1773,7 +1773,7 @@
         }
         events.push({ id: ++this.sequence, at, seed: spec.seed, performer: member.id,
           notes: [note], ending: section.ending.includes(member.id),
-          block: this.blockIndex, harmony: section.harmony, chordTones: section.chordTones,
+          block: this.blockIndex, harmony: spec.harmony ?? section.harmony, chordTones: spec.chordTones ?? section.chordTones,
           section: section.index, sectionKind: section.kind, phraseStart: spec.phraseStart === true,
           accent: spec.accent === true, motion: section.reinterpret ? 'reinterpretation' : 'phrase' });
         if (note.kind !== 'bass') {
@@ -1829,6 +1829,177 @@
     }
     leave(id, now) { super.leave(id, now); this.actualPitches.delete(id); }
     snapshot(now) { return { ...super.snapshot(now), version: 25 }; }
+  }
+
+  // Format 26 keeps phrase memory, but restores the older chord palette's
+  // defining thirds, sevenths and extensions. Harmony moves on a steady 4/4
+  // grid; the melodic runs retain their flexible internal timing.
+  const PHRASE_BPM = 90, PHRASE_BAR = 240 / PHRASE_BPM;
+  class RichPhraseEnsemble extends RememberingEnsemble {
+    constructor(options) {
+      super(options);
+      this.richRng = random(this.seed ^ 0x4348424C);
+      this.richSoundRng = random(this.seed ^ 0x52494348);
+      this.richStructureRng = random(this.seed ^ 0x5248464D);
+      this.richChord = BLOCK_CHORDS[this.richRng() < 0.5 ? 0 : 3];
+      this.richHistory = []; this.richVoicing = [];
+      this.richReturnHarmony = 'Imaj9'; this.richReturnCount = 0;
+    }
+    exportRecipe() { return { ...super.exportRecipe(), planner: 'rich-phrases' }; }
+    nextHarmony(exclude) {
+      const previous = this.richChord;
+      const options = BLOCK_CHORDS.filter(c => c.name !== previous.name && c.name !== exclude);
+      this.richChord = choose(options.map(c => ({ value: c, weight:
+        (1 + c.tones.filter(n => previous.tones.includes(n)).length) *
+        (this.richHistory.at(-2) === c.name ? 1.5 : 1) })), this.richRng);
+      this.richHistory.push(this.richChord.name); this.richHistory = this.richHistory.slice(-8);
+      return this.richChord;
+    }
+    makeSection(at) {
+      // The format-25 form stream stays independent of the new accompaniment.
+      if (this.formChord) this.chord = this.formChord;
+      const section = super.makeSection(at);
+      if (!section) return null;
+      this.formChord = this.chord;
+      const members = [...this.members.values()].filter(m => !m.ending);
+      const latest = Math.max(...members.map(m => m.deadline));
+      const bars = section.closing ? Math.max(4, Math.ceil((latest - at) / PHRASE_BAR - 1e-7)) :
+        Math.max(4, Math.round(section.span / PHRASE_BAR));
+      const span = bars * PHRASE_BAR, stretch = span / section.span;
+      const bells = section.entries.flatMap(e => e.events.filter(s => s.notes[0].kind === 'bell'));
+      for (let i = 0; i < bells.length; i++) {
+        const event = bells[i], note = event.notes[0], oldDuration = note.duration;
+        event.offset *= stretch;
+        note.duration = Math.max(.6, Math.min(7, oldDuration * stretch));
+        note.envelope = blockEnvelope(event.seed, note.duration);
+        note.fmEnvelope = note.fmEnvelope.map((p, j) => ({ ...p, time: j === 3 ? note.duration : p.time * note.duration / oldDuration }));
+      }
+      for (let i = 1; i < bells.length; i++) bells[i].offset = Math.max(bells[i].offset, bells[i - 1].offset + .8);
+      for (let i = bells.length - 1; i >= 0; i--)
+        bells[i].offset = Math.min(bells[i].offset, span - 1.2 - (bells.length - 1 - i) * .8);
+      const opening = section.kind === 'opening', returning = section.kind === 'return';
+      if (opening || section.closing) this.richChord = BLOCK_CHORDS.find(c => c.name === 'Imaj9');
+      else this.nextHarmony(returning ? this.richReturnHarmony : undefined);
+      if (returning || opening) this.richReturnHarmony = this.richChord.name;
+      if (returning) this.richReturnCount++;
+      const chords = [{ offset: 0, chord: this.richChord }];
+      // Restore movement inside ordinary phrases. Some two-phrase spans keep
+      // one harmony; sparse passages and the final recall always do.
+      const holdAcross = section.kind === 'breathing' && this.richStructureRng() < .35;
+      if (section.kind !== 'thin' && !section.closing && !holdAcross && bells.length >= 4) {
+        const target = bells[Math.floor(bells.length / 2)].offset / PHRASE_BAR;
+        const candidates = Array.from({ length: Math.max(0, bars - 3) }, (_, i) => i + 2)
+          .sort((a, b) => Math.abs(a - target) - Math.abs(b - target));
+        const changeBar = candidates.find(bar => {
+          const time = bar * PHRASE_BAR, nearby = bells.map((b, i) => ({ b, i })).filter(({ b }) => Math.abs(b.offset - time) < .8);
+          return !nearby.length || nearby.length === 1 &&
+            (nearby[0].i === 0 || time - bells[nearby[0].i - 1].offset >= .8) &&
+            (nearby[0].i === bells.length - 1 || bells[nearby[0].i + 1].offset - time >= .8);
+        });
+        if (changeBar !== undefined) chords.push({ offset: changeBar * PHRASE_BAR, chord: this.nextHarmony() });
+      }
+      for (const chord of chords.slice(1)) for (const bell of bells)
+        if (Math.abs(bell.offset - chord.offset) < .8) bell.offset = chord.offset;
+      for (let i = 0; i < bells.length; i++) {
+        const note = bells[i].notes[0], oldDuration = note.duration;
+        note.duration = Math.min(note.duration, (bells[i + 1]?.offset ?? span) - bells[i].offset - .08);
+        note.envelope = blockEnvelope(bells[i].seed, note.duration);
+        note.fmEnvelope = note.fmEnvelope.map((p, j) => ({ ...p, time: j === 3 ? note.duration : p.time * note.duration / oldDuration }));
+      }
+      const offset = section.index % members.length, lead = members[offset];
+      const thin = section.kind === 'thin' || section.closing;
+      const supporters = Array.from({ length: Math.min(thin ? 1 : 3, members.length - 1) },
+        (_, i) => members[(offset + i + 1) % members.length]);
+      const entries = [], holds = new Map(), organRecords = [];
+      let previous = [...this.richVoicing];
+      const times = [...new Set([...bells.map(e => e.offset), ...chords.map(c => c.offset), span])].sort((a, b) => a - b);
+      const bassAlternates = { Imaj9: 9, 'I6/9': 9, IVmaj9: 2, 'IV6/9': 2, vi9: 5, ii9: 11, V9sus4: 2 };
+      for (let i = 0; i < times.length - 1; i++) {
+        const time = times[i], end = times[i + 1];
+        const harmonic = chords.findLast(c => c.offset <= time + 1e-8), chord = harmonic.chord;
+        const currentBell = bells.findLast(e => e.offset <= time + 1e-8) || bells[0];
+        const leadSemi = Math.round(12 * Math.log2(currentBell.notes[0].freq / this.tone));
+        for (const event of bells.filter(e => Math.abs(e.offset - time) < 1e-8))
+          entries.push({ ...event, harmony: chord.name, chordTones: [...chord.tones] });
+        let count = supporters.length, choices = melodyVoicings(this.tone, chord, count, leadSemi);
+        while (!choices.length && count > 0) choices = melodyVoicings(this.tone, chord, --count, leadSemi);
+        const ranked = choices.map(notes => {
+          const present = new Set([...notes.map(pc), pc(leadSemi)]);
+          let cost = [chord.tones[1], chord.tones[3]].reduce((s, n) => s + (present.has(n) ? 0 : 18), 0);
+          if (!present.has(chord.tones[4])) cost += 9;
+          notes.forEach((n, k) => {
+            cost += Math.abs(n - (previous[k] ?? n)) * .55 + (previous[k] === undefined || previous[k] === n ? 0 : 1.5);
+            for (const upper of [...notes.slice(k + 1), leadSemi]) if (upper - n === 2) cost += 2;
+          });
+          return { value: notes, cost };
+        }).sort((a, b) => a.cost - b.cost);
+        const best = ranked[0]?.cost ?? 0;
+        const voicing = ranked.length ? choose(ranked.filter(v => v.cost <= best + 1.5)
+          .map(v => ({ value: v.value, weight: Math.exp(best - v.cost) })), this.richRng) : [];
+        for (let k = 0; k < supporters.length; k++) {
+          const member = supporters[k], semi = voicing[k], old = holds.get(member.id);
+          if (old && old.semi === semi) { old.end = end; continue; }
+          if (old) { old.end = time; holds.delete(member.id); }
+          if (semi !== undefined) {
+            const record = { member, semi, start: time, end, chord, seed: Math.floor(this.richSoundRng() * 4294967296) };
+            holds.set(member.id, record); organRecords.push(record);
+          }
+        }
+        previous = voicing;
+        if (Math.abs(harmonic.offset - time) < 1e-8 && members.length > 1 && (!thin || section.closing)) {
+          const alternate = returning && this.richReturnCount % 2 === 0;
+          const bassPc = alternate ? bassAlternates[chord.name] : chord.tones[0];
+          const choices = [];
+          for (let semi = -36; semi <= 0; semi++) {
+            const freq = this.tone * 2 ** (semi / 12);
+            if (pc(semi) === bassPc && freq >= BASS_FLOOR && freq <= 100) choices.push(semi);
+          }
+          choices.sort((a, b) => Math.abs(a - (this.richBass ?? -15)) - Math.abs(b - (this.richBass ?? -15)));
+          this.richBass = choices[0];
+          const delay = returning ? 60 / PHRASE_BPM : 0;
+          const chordEnd = chords.find(c => c.offset > time + 1e-8)?.offset ?? span;
+          const duration = chordEnd - time - delay, seed = Math.floor(this.richSoundRng() * 4294967296);
+          if (this.richBass !== undefined) entries.push({ performer: (supporters[0] || lead).id, offset: time + delay, seed,
+            harmony: chord.name, chordTones: [...chord.tones], notes: [{ kind: 'bass', freq: this.tone * 2 ** (this.richBass / 12),
+              duration, volume: section.closing ? .075 : alternate ? .135 : .12,
+              tension: 0, instability: 0, envelope: blockEnvelope(seed, duration, false, true),
+              production: { panStart: 0, panEnd: 0, brightness: .2, roomSend: .25 } }] });
+        }
+      }
+      this.richVoicing = previous;
+      for (const r of organRecords) {
+        const rng = random(r.seed ^ 0x4F52454E), attack = .22 + rng() * .18, decay = .45, duration = r.end - r.start + decay;
+        entries.push({ performer: r.member.id, offset: r.start, seed: r.seed, harmony: r.chord.name, chordTones: [...r.chord.tones],
+          notes: [{ kind: 'organ', freq: this.tone * 2 ** (r.semi / 12), duration,
+            volume: (.010 + rng() * .002) * (section.closing ? .72 : thin ? .85 : 1), tension: 0, instability: 0,
+            envelope: { shape: 'organ-layer', attack, hold: duration - attack - decay, decay, swell: .94 + rng() * .22 },
+            production: { panStart: r.member.pan, panEnd: clamp(r.member.pan + (rng() - .5) * .04, -.6, .6),
+              brightness: .5, organProfile: r.member.bellProfile, roomSend: .3 } }] });
+      }
+      entries.sort((a, b) => a.offset - b.offset);
+      const grouped = [];
+      for (const event of entries) {
+        if (!grouped.length || Math.abs(grouped.at(-1).offset - event.offset) > 1e-8) grouped.push({ offset: event.offset, events: [] });
+        grouped.at(-1).events.push(event);
+      }
+      const firstChord = chords[0].chord;
+      this.chord = firstChord;
+      return { ...section, kind: section.kind === 'breathing' && !holdAcross ? 'developing' : section.kind,
+        span, entries: grouped, harmony: firstChord.name, chordTones: [...firstChord.tones],
+        harmonicSpans: chords.map((c, i) => ({ offset: c.offset, end: chords[i + 1]?.offset ?? span, harmony: c.chord.name })),
+        ending: members.filter(m => m.deadline <= at + span + .01).map(m => m.id) };
+    }
+    makeBlock(at) {
+      if (this.section && this.sectionCursor < this.section.entries.length) {
+        const event = this.section.entries[this.sectionCursor].events[0];
+        this.section.harmony = event.harmony; this.section.chordTones = event.chordTones;
+      }
+      const events = super.makeBlock(at);
+      if (events.length) this.chord = BLOCK_CHORDS.find(c => c.name === events[0].harmony) || this.chord;
+      return events;
+    }
+    state() { return { ...super.state(), tempo: PHRASE_BPM, meter: '4/4' }; }
+    snapshot(now) { return { ...super.snapshot(now), version: 26 }; }
   }
 
   // The granular return borrows recorded bell gestures, without consuming the
@@ -1924,7 +2095,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -1984,7 +2155,7 @@
             clean.production.bellProfile = p.bellProfile;
           }
           if (p.strikeColor !== undefined) {
-            if (input.version !== 25 || n.kind !== "bell" || !number(p.strikeColor, 0, 1)) fail();
+            if (input.version < 25 || n.kind !== "bell" || !number(p.strikeColor, 0, 1)) fail();
             clean.production.strikeColor = p.strikeColor;
           }
           if (input.version >= 16 && p.clearBell !== undefined) {
@@ -1999,7 +2170,7 @@
               Math.abs(p.attack + p.hold + p.decay - n.duration) > 1e-9) fail();
           clean.envelope = { shape: p.shape, attack: p.attack, hold: p.hold, decay: p.decay };
           if (p.swell !== undefined) {
-            if (input.version !== 25 || !number(p.swell, 0.65, 1.35)) fail();
+            if (input.version < 25 || !number(p.swell, 0.65, 1.35)) fail();
             clean.envelope.swell = p.swell;
           }
           return clean;
@@ -2064,7 +2235,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);
