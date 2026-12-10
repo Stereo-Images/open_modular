@@ -49,7 +49,7 @@ async function open(page, room) {
 }
 async function scoreControls(page) { await page.locator('.modular-scores').evaluate(e => e.open = true); }
 
-test('one Play coordinates four windows with distinct stereo bells through one audible output', async ({ context }) => {
+test('one Play synchronizes four distinct stereo bells through one audible output', async ({ context }) => {
   const pages=[];
   for(let i=0;i<4;i++){const page=await context.newPage();await open(page,'shared-attacks');pages.push(page);}
   for(const page of pages) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
@@ -64,14 +64,13 @@ test('one Play coordinates four windows with distinct stereo bells through one a
     const recording=p.edges.filter(e=>e.destination.stream?.getAudioTracks);
     return {bells,first,outputs:direct.length,recording:recording.length,sharedMix:direct[0].source===recording[0].source};
   });
-  expect(result.bells.length).toBeGreaterThanOrEqual(2);
-  expect(result.bells.length).toBeLessThanOrEqual(4);
+  expect(result.bells).toHaveLength(4);
   expect(new Set(result.bells.map(e=>e.at)).size).toBe(1);
-  expect(new Set(result.bells.map(e=>e.notes[0].production.bellProfile)).size).toBe(result.bells.length);
-  expect(new Set(result.bells.map(e=>e.notes[0].production.panStart)).size).toBe(result.bells.length);
-  expect(new Set(result.bells.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(result.bells.length);
-  for(const e of result.bells)expect(e.notes[0].envelope.attack).toBe(0.0015);
-  expect(result.first).toHaveLength(result.bells.length*4+2); // two FM carriers per bell, plus bass carrier/modulator
+  expect(new Set(result.bells.map(e=>e.notes[0].production.bellProfile)).size).toBe(4);
+  expect(new Set(result.bells.map(e=>e.notes[0].production.panStart)).size).toBe(4);
+  expect(new Set(result.bells.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
+  for(const e of result.bells)expect(e.notes[0].envelope.attack).toBe(0.005);
+  expect(result.first).toHaveLength(18); // two FM carriers per bell, plus bass carrier/modulator
   expect(result.outputs).toBe(1);expect(result.recording).toBe(1);expect(result.sharedMix).toBe(true);
   for(const page of pages.slice(1)) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
   await expect(pages[0].locator('#audioHostStatus')).toContainText('Keep it open');
@@ -359,10 +358,10 @@ for (const version of [16,17]) test(`clear upper bells export with preserved sou
   expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
 });
 
-test('staggered blocks export evolving stereo audio reproducibly with complete quiet tails',async({page})=>{
+test('synchronized blocks export evolving stereo audio reproducibly with complete quiet tails',async({page})=>{
  test.setTimeout(120000);
- const {GentleEnsemble}=require('../../modular-core');
- const e=new GentleEnsemble({seed:42,tone:121,now:0});
+ const {BlockEnsemble}=require('../../modular-core');
+ const e=new BlockEnsemble({seed:42,tone:121,now:0});
  for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'infinite',now:0});
  for(let tick=0;tick<150;tick++)e.plan(tick/5);
  const score=validateScore(e.snapshot(30));
@@ -388,29 +387,4 @@ test('staggered blocks export evolving stereo audio reproducibly with complete q
  expect(endpoint).toBeLessThanOrEqual(4);
  expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
  console.log('Chord block PCM',{peak,duration,dryEnd,maxDifference,stereoRatio:stereo/signal});
-});
-
-test('each bell has a brighter short strike without adding a separate click voice',async({page})=>{
- test.setTimeout(120000);
- const core=require('../../modular-core');
- const events=core.BELL_PROFILES.map((_,i)=>{
-  const curve=core.blockFM(81+i,2);
-  return {time:i*3,seed:81+i,performer:'w'+i,notes:[{kind:'bell',freq:200,duration:2,volume:.12,tension:.12,instability:.04,
-   production:{panStart:0,panEnd:0,brightness:.55,bellProfile:i,roomSend:0,strikeCutoff:5200},
-   envelope:{shape:'chord-strike',attack:.0015,decay:1.9985,body:.45,release:.4,transient:.022},
-   fmEnvelope:[{time:0,level:9},{time:.028,level:curve[0].level},...curve.slice(1)]}]};
- });
- const current={format:'open-modular',version:19,seed:42,tone:121,events};
- const previous=structuredClone(current);previous.version=18;
- for(const e of previous.events){const n=e.notes[0];delete n.production.strikeCutoff;delete n.envelope.transient;n.envelope.attack=.005;n.envelope.decay=1.995;n.fmEnvelope=n.fmEnvelope.slice(1);n.fmEnvelope[0].time=0;}
- const render=async score=>{await open(page,'strike-check');const download=page.waitForEvent('download');await page.evaluate(score=>OpenModularAudio.export(score),score);return fs.readFile(await(await download).path());};
- const now=await render(current),before=await render(previous),rate=now.readUInt32LE(24);
- // Measure the actual strike, before the deliberately quieter body. A
- // 60 ms window would compare sustain energy as well as onset brightness.
- const edge=(wav,time)=>{let energy=0,signal=0;const start=Math.floor(time*rate),end=start+Math.floor(.012*rate);for(let i=start+1;i<end;i++){const a=wav.readInt16LE(44+i*4),b=wav.readInt16LE(44+(i-1)*4);energy+=(a-b)**2;signal+=a*a;}return {energy,signal};};
- const metrics=events.map(e=>{const a=edge(now,e.time),b=edge(before,e.time);return {edgeRatio:a.energy/b.energy,brightnessRatio:(a.energy/a.signal)/(b.energy/b.signal)};});
- for(const m of metrics){expect(m.edgeRatio).toBeGreaterThan(2);expect(m.brightnessRatio).toBeGreaterThan(2);}
- let peak=0;for(let i=44;i<now.length;i+=2)peak=Math.max(peak,Math.abs(now.readInt16LE(i)));expect(peak).toBeLessThan(32767);
- expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
- console.log('Strike onset comparison',metrics,'peak',peak);
 });

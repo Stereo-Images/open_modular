@@ -1,6 +1,6 @@
 # Engineering checks
 
-Current chord-block checks cover 1–7 second shared boundaries, 1.5 ms struck attacks with brief amplitude, FM, and filter transients, at most one swelling voice, distinct stereo identities, FM evolution, bounded dry overlap, full room tails, complete seeded exports, and one-click group playback through one audio output. Phrase tests also cover recurring upper contours, pedal basses, descending inversions, suspension resolution, restrained borrowed harmony, finite returns home, and unchanged format-18 recipes. Older conductor tests exercise the retained handoff planner and saved scores. The format-18 regression compares against fixed commit `1c27f1b` in the same runtime; use a full Git checkout, as CI does. Native browser checks test rendering and controls, not subjective musical quality.
+Current chord-block checks cover 1–7 second shared boundaries, 5 ms struck attacks, at most one swelling voice, distinct stereo identities, FM evolution, bounded dry overlap, full room tails, complete seeded exports, and one-click group playback through one audio output. Older conductor tests exercise the retained handoff planner and saved scores. Native browser checks test rendering and controls, not subjective musical quality.
 
 Run the dependency-free regression suite with Node:
 

@@ -27,19 +27,13 @@ Use the same desktop browser, browser profile, and website for all windows. The 
 
 ## Chords and texture
 
-Struck bells have a **1.5 ms attack**, followed by a brief bright edge that settles into the body in about **24 ms**. The bell’s own FM overtones are emphasized for 28 ms, and its filter returns from 5.2 kHz to its individual tone within 35 ms. Each struck bell also has a quiet, dry **sub-millisecond hard-cut click**: a jump from silence to a nonzero signal and back, like an abrupt audio edit. It follows that bell’s onset and pan position. Its width and level follow the bell’s timbre: brighter bells have shorter clicks, darker bells fuller ticks, with small seeded variations per strike. There is no independent metronome. In occasional blocks of at least four seconds, one voice swells in behind the struck voices; the highest voice still articulates the boundary. A swell starts inside the same planned block and reaches its peak before that block ends.
-
-About 70% of eligible chord changes unfold over **0.5–2 seconds**, while the other 30% enter together: bass first, bass last, or a common bell’s existing reverberant ring continuing while the other bells enter. The common ring is not retriggered or artificially extended. One- and two-second blocks, the opening, and selected phrase resolutions stay synchronized. Delayed notes finish at the original block boundary, leaving their room tails intact. Entrance timing has its own seeded stream and is identical in live playback, score replay, and full export.
+Most bells share a **5 ms attack**. This quick, smoothed onset supplies the chord's percussive edge. There is **no separate click or metronome sound**. In occasional blocks of at least four seconds, one voice swells in behind the struck voices; the highest voice still articulates the boundary. A swell starts inside the same planned block and reaches its peak before that block ends.
 
 After the onset, the bells retain a sustained body and release smoothly into the next boundary. The dry notes end at that boundary; convolution tails continue independently. The new planner replaces independent rests, tail handoffs, and asynchronously arriving bass with collective entrances. It does not cut or reset the room at chord changes.
 
-Harmony develops in short phrases with a home, a departure, and a return or an open ending. A seeded four-note upper gesture recurs over different harmonies: for example, E–E–E–D or G–A–G–E when described in C. These examples transpose with the root tuning. A harmony can occupy several blocks, allowing inner revoicings and FM changes without a new chord at every attack. Arrivals tend toward 5–7-second blocks; other revoicings can be as short as one second. Finite performances move back toward home for their final blocks.
+A harmony normally occupies two or three blocks. Revoicings redistribute its notes, while new chords favor common tones and economical movement. The palette includes major/minor ninths, sixth/ninth chords, and suspended ninths. Upper voices have distinct pitch classes, omit the bass root, and avoid close seconds and cramped tritones. The top voice favors small moves so the chord sequence can suggest a melodic contour. Faint reverberation can overlap a new harmony, and the FM overtones can still produce beating and tension.
 
-Harmony now uses one pentatonic collection throughout a performance: C, D, E, G, A when described in C, transposed with the root tuning. Major and minor triads, sixths, and open suspended chords change the emphasis within these notes. This removes semitone and tritone relationships between fundamentals, including notes lingering from earlier chords. Whole-tone tension and the bells’ inharmonic FM overtones remain possible.
-
-Bass movement, common tones, changing voicings, and occasional two-bell passages give phrases shape. Upper bells retain distinct pitch classes. Borrowed chromatic chords and major-seventh bass inversions are omitted. New room input is restrained; existing reverb tails finish naturally. Saved older scores retain their original harmony and sound.
-
-Each window keeps its own seeded bell identity: overtone ratio, modulation depth, filter range, carrier spread, and partial balance. Each strike additionally stores an **evolving FM envelope**, including the short initial brightness peak for struck bells. Its overtones can soften, bloom again, or shift emphasis while the note and chord remain held. These changes do not retrigger the amplitude envelope or change the fundamental. Small differences between voices let their textures combine in different ways within a synchronized chord.
+Each window keeps its own seeded bell identity: overtone ratio, modulation depth, filter range, carrier spread, and partial balance. Each strike additionally stores a **four-point FM envelope**. Its overtones can soften, bloom again, or shift emphasis while the note and chord remain held. These changes do not retrigger the amplitude envelope or change the fundamental. Small differences between voices let their textures combine in different ways within a synchronized chord.
 
 Each bell window has a distinct stereo position, with gentle drift around it. The positions survive revoicing and rotation. A single player is centered. Bass remains centered; occasional organ support is quiet and generally an octave below the bells. Bells occupy **110–415.30 Hz**. Bass can reach approximately **E1 (41.2 Hz)** and favors the low register.
 
@@ -55,11 +49,11 @@ Open **Keep a performance** in any player:
 - **Generate full performance WAV** composes a complete arrangement from the seeds and length settings present at the most recent join. It begins all those players together, independently of how long you have listened. This is a fresh arrangement, not a recording of live joining and leaving.
 - Load a saved JSON score to replay all voices in one window, export it, or save it again. A generated full performance also becomes the loaded score in the exporting window.
 
-Keep the **JSON** to reproduce a performance. An ensemble seed alone does not describe live membership changes. Phrase selection, upper melodic identity, voicing, chord timing, texture choices, individual bell gestures, and production use dedicated seeded streams. FM variation does not consume the chord-selection stream.
+Keep the **JSON** to reproduce a performance. An ensemble seed alone does not describe live membership changes. Chord timing, harmony, texture choices, individual bell gestures, and production use dedicated seeded streams. FM variation does not consume the chord-selection stream.
 
 Full exports produce 16-bit stereo WAV at 44.1 kHz. Infinite export generates about 29½ minutes of chord entries, then the full final room tail, for roughly 30 minutes total. Long targets exceeding that entry limit are capped for export. Rendering finishes the complete room before removing only final padding below −80 dBFS, retaining two seconds beyond the last above-threshold sample and at least two seconds beyond the dry notes. Interior gaps are never trimmed. Long exports require substantial memory.
 
-New performances use **score format 21**; the project remains **v0.1.0**. Saved formats 1–20 retain their recorded pitches, timing, envelopes, and rendering behavior. The previous block and handoff planners remain available internally for their historical recipes; its design is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
+New performances use **score format 18**; the project remains **v0.1.0**. Saved formats 1–17 retain their recorded pitches, timing, envelopes, and rendering behavior. The previous handoff planner remains available internally for its historical recipes; its design is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
 
 ## Running locally
 
@@ -87,3 +81,7 @@ See [the testing notes](tests/README.md) for coverage and rendering tolerances. 
 The starting point was the November 6, 2026 modular revision of Open, [b6e6aca](https://github.com/Stereo-Images/open/commit/b6e6acafdf3dfd01612954d8f92e1f6c99583326). This repository develops that instrument independently.
 
 [MIT License](LICENSE). Copyright (c) 2026 Aaron Koppel.
+
+## Restored December 9 engine
+
+The active player is restored to the format-18 synchronized chord-block engine from commit `1c27f1b`, deployed December 9, 2026 at 4:02 PM Eastern and still live at 5:23 PM. This predates the later harmonic phrases, staggered entrances, pentatonic restriction, and added digital clicks. The composition and audio engine files are unchanged from that revision. Newer experiments remain in Git history. Reload all player windows before starting a new performance. Scores created by later formats 19–21 require their corresponding historical revision.
