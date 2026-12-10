@@ -149,6 +149,7 @@ test('player lengths stay independent and non-host windows can leave or join at 
   await expect.poll(()=>page.evaluate(()=>modularProbe.starts.length),{timeout:12000}).toBeGreaterThan(count);
   const fourth=await context.newPage();await fourth.goto('/modular.html?room=trio');
   await expect(fourth.locator('#ensembleStatus')).toHaveText('3 voices · 121 Hz');
+  await expect(fourth.locator('#modularLength')).toHaveValue('short');
   expect(await fourth.evaluate(()=>modularProbe.contexts.length)).toBe(0);
   await page.close();
   await expect(third.locator('#ensembleStatus')).toHaveText('Ready for a voice.');
@@ -157,6 +158,31 @@ test('player lengths stay independent and non-host windows can leave or join at 
   await expect(third.locator('#ensembleStatus')).toHaveText('2 voices · 121 Hz');
   await expect.poll(()=>third.evaluate(()=>modularProbe.starts.length)).toBeGreaterThan(0);
   await third.locator('#modularStop').click();
+});
+
+for (const length of ['short', 'long', 'infinite']) test(`new windows inherit ${length}, and stopped windows retain manual choices`, async ({ page, context }) => {
+  await open(page, 'inherit-' + length);
+  await page.locator('#modularLength').selectOption(length);
+  await page.locator('#modularPlay').click();
+  const second = await context.newPage();
+  await second.goto('/modular.html?room=inherit-' + length);
+  await expect(second.locator('#ensembleStatus')).toHaveText('2 voices · 121 Hz');
+  await expect(second.locator('#modularLength')).toHaveValue(length);
+  await expect(second.locator('#modularLength')).toBeDisabled();
+  const joined = await page.evaluate(() => modularProbe.messages.filter(m => m.type === 'state').at(-1));
+  expect(joined.members.map(m => m.length)).toEqual([length, length]);
+  await page.locator('#modularStop').click();
+  await expect(second.locator('#modularLength')).toBeEnabled();
+  const override = length === 'short' ? 'long' : 'short';
+  await second.locator('#modularLength').selectOption(override);
+  const third = await context.newPage();
+  await open(third, 'inherit-' + length);
+  await expect(third.locator('#modularLength')).toHaveValue(length);
+  await page.locator('#modularPlay').click();
+  await expect(second.locator('#modularLength')).toHaveValue(override);
+  const replayed = await page.evaluate(() => modularProbe.messages.filter(m => m.type === 'state').at(-1));
+  expect(replayed.members.map(m => m.length)).toEqual([length, override, length]);
+  await page.locator('#modularStop').click();
 });
 
 test('saved scores contain every voice, replay independently, and export real non-silent WAV audio', async ({ page, context }) => {

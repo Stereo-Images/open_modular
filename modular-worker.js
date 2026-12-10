@@ -3,7 +3,7 @@
 importScripts("modular-core.js?v=modular-31");
 const { ScaleLeadOrganEnsemble, clock } = OpenModular;
 const clients = new Map();
-let ensemble = null, host = null, nextId = 0, lastState = 0;
+let ensemble = null, host = null, nextId = 0, lastState = 0, performanceLength = null;
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 function send(client, data) { try { client.port.postMessage(data); } catch { disconnect(client, clock()); } }
 function broadcast(data) { for (const client of clients.values()) send(client, data); }
@@ -35,9 +35,10 @@ self.onconnect = ({ ports: [port] }) => {
       switch (data.type) {
         case "configure": {
           if (!["short", "long", "infinite"].includes(data.length)) throw Error("Choose a valid length.");
-          client.config = { length: data.length, available: data.available !== false };
+          const joining = host && !ensemble.members.has(client.id) && data.join === true;
+          client.config = { length: joining ? performanceLength : data.length, available: data.available !== false };
           if (host && !ensemble.members.has(client.id) && client.config.available && data.join === true) {
-            ensemble.join(client.id, { seed: newSeed(), length: data.length, now });
+            ensemble.join(client.id, { seed: newSeed(), length: client.config.length, now });
             send(client, { type: "groupStarted", audioHost: host, ...ensemble.state() });
           }
           broadcast(state()); break;
@@ -49,6 +50,7 @@ self.onconnect = ({ ports: [port] }) => {
           if (players.length > OpenModular.MAX_MEMBERS) throw Error("Open at most eight player windows in this room.");
           ensemble = new ScaleLeadOrganEnsemble({ seed: data.seed >>> 0, tone: data.tone, now });
           host = client.id;
+          performanceLength = client.config.length;
           for (const player of players) ensemble.join(player.id, { seed: newSeed(), length: player.config.length, now });
           broadcast({ type: "groupStarted", audioHost: host, ...ensemble.state() });
           broadcast(state()); break;
@@ -66,7 +68,7 @@ self.onconnect = ({ ports: [port] }) => {
     } catch (error) { send(client, { type: "error", message: error.message }); }
   };
   port.onmessageerror = () => disconnect(client, clock());
-  port.start(); send(client, { type: "ready", id: client.id }); send(client, state());
+  port.start(); send(client, { type: "ready", id: client.id, length: performanceLength }); send(client, state());
 };
 setInterval(() => {
   const now = clock();

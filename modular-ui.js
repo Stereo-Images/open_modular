@@ -42,6 +42,7 @@
         ? count ? `${count} ${count === 1 ? "voice" : "voices"} · ${ensemble.tone} Hz` : "Ready for a voice."
         : "Ensemble connection unavailable.";
       const me = ensemble.members.find(member => member.id === id);
+      if (me) $("modularLength").value = me.length;
       if (joined && me) message(me.ending ? "Your final note is ringing out." : me.role === "Resting"
         ? "Resting. This window will take its turn." :
         `${me.role} · ${ensemble.blockDuration} s chord · ${ensemble.harmony}${me.frequency ? ` · ${me.frequency.toFixed(1)} Hz` : ""}`);
@@ -178,14 +179,17 @@
     function connect() {
       if (worker) { worker.port.postMessage({ type: "disconnect" }); worker.port.close(); }
       ready = false;
-      worker = new SharedWorker(new URL("modular-worker.js?v=modular-31", location.href), { name: `open-modular-31-${room}` });
+      worker = new SharedWorker(new URL("modular-worker.js?v=modular-32", location.href), { name: `open-modular-32-${room}` });
       worker.onerror = () => fail("Modular could not connect. Reload this page to try again.");
       worker.port.onmessageerror = () => fail("The ensemble connection failed. Reload to try again.");
       worker.port.onmessage = ({ data }) => {
         if (disposed) return;
         lastReply = clock();
         switch (data.type) {
-          case "ready": id = data.id; ready = true; configure(true); update(); break;
+          case "ready":
+            id = data.id;
+            if (["short", "long", "infinite"].includes(data.length)) $("modularLength").value = data.length;
+            ready = true; configure(true); update(); break;
           case "state":
             ensemble = data;
             if (data.members.length && !replaying) $("modularTone").value = data.tone;
