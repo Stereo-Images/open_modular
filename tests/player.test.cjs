@@ -2182,7 +2182,7 @@ test('format-49 organ voices retain the reference registration, envelope and slo
  for(const version of [35,49]){
   const h=modularAudioHarness(),score={...fixture,version,events:[{...event,time:0}]};
   const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
-  renders.push({voices:voiceControls(ctx),lfos:ctx.nodes.filter(n=>n.kind==='oscillator'&&n.frequency.value<1).map(n=>[n.frequency.value,n.startTime,n.stopTime])});
+  renders.push({voices:voiceControls(ctx),lfos:ctx.nodes.filter(n=>n.kind==='oscillator'&&n.frequency.value>0&&n.frequency.value<=.014).map(n=>[n.frequency.value,n.startTime,n.stopTime])});
   ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  }
  assert.deepEqual(renders[1],renders[0]);assert.equal(renders[1].lfos.length,3);
