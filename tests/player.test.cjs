@@ -2185,7 +2185,7 @@ test('format-49 organ voices retain the reference registration, envelope and slo
   renders.push({voices:voiceControls(ctx),lfos:ctx.nodes.filter(n=>n.kind==='oscillator'&&n.frequency.value>0&&n.frequency.value<=.014).map(n=>[n.frequency.value,n.startTime,n.stopTime])});
   ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  }
- assert.deepEqual(renders[1],renders[0]);assert.equal(renders[1].lfos.length,3);
+ assert.deepEqual(renders[1],renders[0]);assert.equal(renders[1].voices.length,6);
 });
 
 test('format-43 kick has deeper filtered body and a short clear transient without changing saved format 42',async()=>{
