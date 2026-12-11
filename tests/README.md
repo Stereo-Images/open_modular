@@ -240,3 +240,5 @@ Format 38 uses `tests/harmonic.test.cjs` for distinct Short/Long tonal routes, c
 Format-40 filter motion is covered by `motion.test.cjs`, live/offline automation comparisons, and native repeat-export tests. The compatibility checks compare the historical planners exactly against `fixtures/core-before-filter-motion.cjs`, copied unchanged from commit `d8e642f0437ab5fcfd3b5b37a685dd11ac18e763`. Both run in the same JavaScript runtime: Node 22 and 24 can produce last-bit differences in transcendental functions, making cross-runtime JSON hashes unsuitable. No tolerance is applied to the same-runtime score comparisons.
 
 Format 41 reference tests compare pitched notes, timbres and timing directly with the retained format-35 planner. They scan root tunings and seeds for the 415.3 Hz ceiling and four-repeat limit, verify organ support and 110–130 BPM windows, compare live/worker scores, and check live/offline wet-only motion.
+
+Format 42 adds bounded Short/Long durations including tails, repeated four-chord paths, iteration-specific FM colors, rare snare, and native live/offline audio parity using the reference bell filter. Historical format 41 checks remain.

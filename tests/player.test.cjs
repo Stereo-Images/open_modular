@@ -2160,3 +2160,19 @@ test('reference bell and organ playback keeps legacy voices with wet-only room m
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
 });
+
+test('warm study bell and organ playback keeps legacy voices with wet-only room motion',async()=>{
+ const score=require('./fixtures/warm-score.cjs')(),live=modularAudioHarness(),offline=modularAudioHarness();
+ await live.sandbox.OpenModularAudio.start(42,42);
+ for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:e.time+2.5}));}
+ const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
+ for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
+ assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
+ const wet=ctx.nodes.filter(n=>n.kind==='convolver').flatMap(n=>n.connections).filter(n=>n.kind==='filter'&&n.type==='lowpass');
+ assert.equal(wet.length,1);assert.equal(wet[0].Q.value,-3.1);assert.ok(wet[0].frequency.events.filter(e=>e[0]==='ramp').length>20);
+ assert.ok(wet[0].frequency.events.filter(e=>['set','ramp'].includes(e[0])).every(e=>e[1]>=1600&&e[1]<=4500));
+ const hats=ctx.nodes.filter(n=>n.kind==='filter'&&n.type==='bandpass'&&n.frequency.value>=9000);
+ assert.ok(hats.length);assert.ok(hats.every(n=>n.frequency.value<=11000));
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
+});

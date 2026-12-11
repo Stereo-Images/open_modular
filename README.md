@@ -6,7 +6,7 @@
 
 **[Open the player](https://stereo-images.github.io/open_modular/)**
 
-One lead bell plays short, low-register phrases over softer organ voices and automatic bass. An optional drummer adds intermittent 808-style kick and hi-hats at 110–130 BPM. Warm, inviting harmony is the guiding reference: the bell-and-organ arrangement from the earlier 110–130 BPM version, rather than the later four-bell texture.
+One lead bell plays short, low-register phrases over softer organ voices and automatic bass. An optional drummer adds intermittent 808-style kick, hi-hats and occasional snare at 110–130 BPM. Warm, inviting harmony is the guiding reference: the bell-and-organ arrangement from the earlier 110–130 BPM version, rather than the later four-bell texture.
 
 Open Modular develops separately from [Open](https://github.com/Stereo-Images/open). The original player and its two-track release remain unchanged.
 
@@ -24,17 +24,19 @@ Use the same desktop browser, profile, and site for all windows. Root tuning is 
 
 ## Reference arrangement
 
-New performances use **score format 41**; the public project version remains **v0.1.0**. Pitched notes, harmony selection, timbres and phrase timing return to the format-35 bell-and-organ engine, with format-36 separate drummer controls. The reference recording is *Open_Modular_110_130_BPM_10min.wav*. Its exact saved score was not available; this restores the generating arrangement, not a claim of reproducing its particular random performance.
+New performances use **score format 42**; the public project version remains **v0.1.0**. The format-35 bell-and-organ instruments and register underpin a recurring chord form, with separate drummer controls. The reference recording is *Open_Modular_110_130_BPM_10min.wav*. Its exact saved score was not available; this restores the generating arrangement, not a claim of reproducing its particular random performance.
 
-The single lead bell stays within **220–415.3 Hz** and never strikes the same pitch more than **four consecutive times**. It retains a **5 ms attack**, the earlier pitch-relative low-pass filter, and evolving FM envelope. Dry lead notes do not overlap. Up to three softer organ voices support it, avoiding duplicate upper pitch classes and semitone clusters; bass can descend to approximately **E1 (41.2 Hz)**. The palette includes major/minor ninths, sixth/ninth chords and suspended ninths. Compatible bass pivots use contrasting roots from the original arrangement.
+The single lead bell stays within **220–415.3 Hz** and never strikes the same pitch more than **four consecutive times**. It retains a **5 ms attack**, the earlier pitch-relative low-pass filter, and evolving FM envelope. Dry lead notes do not overlap. Up to three softer organ voices support it, avoiding duplicate upper pitch classes and semitone clusters; bass can descend to approximately **E1 (41.2 Hz)**. Each study chooses a recurring four-chord path through Imaj9, ii9, IVmaj9 and vi9. Compatible bass pivots use contrasting roots from the original arrangement.
 
 Each organ voice keeps its own registration, stereo position, slow flange, partially wet filter movement and air. Its original envelope and level remain beneath the bell. The spectral room retains long decays, with no added limiter or normalization.
 
-**Short** returns to about **90 seconds of entries** plus the room tail. **Long** chooses **10–30 minutes**; full exports cap entries near 29½ minutes and retain the final decay. These are the reference engine's free chord blocks and melodic phrases, not the later chapter/refrain form. Infinite is not offered for new performances; historical Infinite scores remain replayable.
+**Short lasts about 2–3 minutes; Long lasts 10–15 minutes, including the room decay.** New windows share the original study clock. Short uses an opening, one groove, open space and a remembered ending. Long adds a larger main groove, recollection and a groove return before the coda.
+
+The four-chord sequence repeats throughout the study; Long holds each harmony for more blocks. Melodic phrases and economical organ voicings vary over that recurring foundation. Each complete pass has its own seeded FM gesture and depth, giving the bells a related but different color. The coda recalls the opening figure and its first-pass color. The reference pitch-relative bell filter and 5 ms attack stay intact; no continuous dry-bell filter sweep is introduced. Infinite is not offered for new performances; historical Infinite scores remain replayable.
 
 ## Drum windows and room motion
 
-The optional drummer follows the reference's seeded **110–130 BPM** passages, with tempo fixed within each passage. Harmony influences kit density. The kit uses kick, closed hats and open hats, without triplets, with the existing synced hat echoes and restrained drum processing. Its 0–100% level controls the kit and echoes together over a 20 ms ramp. Without a drummer, the pitched ensemble continues alone.
+The optional drummer follows the reference's seeded **110–130 BPM** passages, with tempo fixed within each passage. Harmony influences kit density. The 808-style kit uses a muffled four-on-the-floor kick, closed/open metallic hats, and occasional snare punctuation: at most one per eight bars, with an 88% offbeat preference. There are no triplets. A remembered four-bar hat motif develops small variations; eight alternating stereo echoes use a dotted-eighth delay and 38% feedback-equivalent decay. The restrained drum mix is retained. Its 0–100% level controls the kit and echoes together over a 20 ms ramp. Without a drummer, the pitched ensemble continues alone.
 
 A gentle low-pass strictly **after the shared reverb convolver** adds unsynchronized **0.015–0.035 Hz** motion. Its baseline opens while the actual drum window runs, then dims after the cut, mute or drummer departure, using **12 s opening / 18 s closing time constants**. A subtle **±250 Hz** drift overlays the baseline, keeping the combined cutoff within **1.6–4.5 kHz**. Existing tails continue; the dry bell filter is unchanged. No onset-sampled bell macro brightness is added.
 
@@ -46,7 +48,7 @@ Expand **Keep a performance** in a player to save the captured ensemble score, l
 
 Exports are **44.1 kHz, 16-bit stereo WAV**. Rendering retains the complete room, trimming only final padding below −80 dBFS with at least two seconds beyond the dry notes and the last above-threshold sample. Interior gaps are never trimmed. Supported browsers schedule long exports in small batches and release finished voices. Browsers without offline suspension schedule the score upfront; long exports still require substantial memory.
 
-Saved formats **1–18 and 22–40** retain their historical planners and rendering, including the later four-bell experiments. [Format-38 notes](docs/harmonic-variation.md) and [format-39/40 notes](docs/dub-refinements.md) document those earlier experiments. The separate solo player retains its sound and generator.
+Saved formats **1–18 and 22–41** retain their historical planners and rendering, including the later four-bell experiments. [Format-38 notes](docs/harmonic-variation.md) and [format-39/40 notes](docs/dub-refinements.md) document those earlier experiments. The separate solo player retains its sound and generator.
 
 ## Running locally
 

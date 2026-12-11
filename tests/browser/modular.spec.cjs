@@ -68,11 +68,11 @@ test('one Play synchronizes four players with the reference bell and organ arran
     return {bells,organs,upper,first,outputs:direct.length,recording:recording.length,sharedMix:direct[0].source===recording[0].source};
   });
   expect(result.bells).toHaveLength(1);
-  expect(result.organs).toHaveLength(3);
+  expect(result.organs).toHaveLength(0); // The structured opening leaves the lead exposed.
   expect(new Set(result.upper.map(e=>e.at)).size).toBe(1);
-  expect(new Set(result.upper.map(e=>e.notes[0].production.bellProfile ?? e.notes[0].production.organProfile)).size).toBe(4);
-  expect(new Set(result.upper.map(e=>e.notes[0].production.panStart)).size).toBe(4);
-  expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
+  expect(new Set(result.upper.map(e=>e.notes[0].production.bellProfile ?? e.notes[0].production.organProfile)).size).toBe(1);
+  expect(new Set(result.upper.map(e=>e.notes[0].production.panStart)).size).toBe(1);
+  expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(1);
   for(const e of result.bells){const n=e.notes[0];
     expect(n.envelope.attack).toBe(.005);
     expect(n.freq).toBeGreaterThanOrEqual(220);
@@ -260,13 +260,13 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(41);
+  expect(score.version).toBe(42);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
-  for (const kind of kinds) expect(['bell', 'organ', 'bass', 'kick', 'hat', 'kit-stop', 'kit-level']).toContain(kind);
+  for (const kind of kinds) expect(['bell', 'organ', 'bass', 'kick', 'hat', 'snare', 'kit-stop', 'kit-level']).toContain(kind);
   // The final figure leaves a breath while the accompaniment finishes its hold.
-  expect(Math.max(...score.events.map(e => e.time + e.notes[0].duration))).toBeGreaterThanOrEqual(89.9);
+  expect(Math.max(...score.events.map(e => e.time + e.notes[0].duration))).toBeGreaterThanOrEqual(100);
   let last, repeated = 0;
   for (const event of score.events.filter(e => e.notes[0].kind === 'bell')) {
     const f = event.notes[0].freq;
@@ -279,6 +279,8 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   expect(wav.readUInt32LE(24)).toBe(44100);
   expect(wav.readUInt16LE(34)).toBe(16);
   const duration = (wav.length - 44) / (44100 * 4);
+  expect(duration).toBeGreaterThanOrEqual(120);
+  expect(duration).toBeLessThanOrEqual(180);
   const dryEnd = Math.max(...score.events.flatMap(e => e.notes.map(n => e.time + n.duration)));
   expect(duration).toBeGreaterThanOrEqual(dryEnd + 2);
   expect(duration).toBeLessThanOrEqual(dryEnd + 25.466);
@@ -752,6 +754,19 @@ test('native drummer level is included in WAV, mutes delay tails, and survives s
 test('native reference bell and organ motion exports reproducibly with complete tails',async({page})=>{
  test.setTimeout(240000);await open(page,'reference-native-export');
  const score=require('../fixtures/reference-score.cjs')();
+ const render=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'reference.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
+ const a=await render();await page.reload();const b=await render();expect(a.length).toBe(b.length);
+ let peak=0,diff=0;for(let i=44;i<a.length;i+=2){peak=Math.max(peak,Math.abs(a.readInt16LE(i)));diff=Math.max(diff,Math.abs(a.readInt16LE(i)-b.readInt16LE(i)));}
+ expect(peak).toBeGreaterThan(100);expect(peak).toBeLessThan(32767);expect(diff).toBeLessThanOrEqual(2);
+ const duration=(a.length-44)/(44100*4),end=Math.max(...score.events.flatMap(e=>e.notes.map(n=>e.time+n.duration)));
+ expect(duration).toBeGreaterThanOrEqual(end+2);expect(duration).toBeLessThanOrEqual(end+25.466);
+ let endpoint=0;for(let i=a.length-400;i<a.length;i+=2)endpoint=Math.max(endpoint,Math.abs(a.readInt16LE(i)));expect(endpoint).toBeLessThanOrEqual(4);
+ console.log('Reference WAV',{duration,peak,diff,endpoint});
+});
+
+test('native warm study bell and organ motion exports reproducibly with complete tails',async({page})=>{
+ test.setTimeout(240000);await open(page,'reference-native-export');
+ const score=require('../fixtures/warm-score.cjs')();
  const render=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'reference.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
  const a=await render();await page.reload();const b=await render();expect(a.length).toBe(b.length);
  let peak=0,diff=0;for(let i=44;i<a.length;i+=2){peak=Math.max(peak,Math.abs(a.readInt16LE(i)));diff=Math.max(diff,Math.abs(a.readInt16LE(i)-b.readInt16LE(i)));}
