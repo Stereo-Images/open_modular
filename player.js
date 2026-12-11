@@ -588,7 +588,7 @@
     bus = null;
   }
 
-  function buildMixBus(seed = sessionSeed, roomSeconds = 10, roomProfile = "classic", highpass = false, mediaBridge = true) {
+  function buildMixBus(seed = sessionSeed, roomSeconds = 10, roomProfile = "classic", highpass = false, mediaBridge = true, reverbHighpass = 40) {
     ensureAudioContext();
     teardownBusHard();
 
@@ -635,7 +635,7 @@
         roomProfile === "spectral" ? undefined : masterGain, origin, roomProfile);
       reverbPreDelay.connect(reverbNode);
       reverbNode.connect(reverbLP);
-      highpassOutput(audioContext, reverbLP, highpass ? 40 : 0, ownHighpass).connect(reverbReturn);
+      highpassOutput(audioContext, reverbLP, highpass ? reverbHighpass : 0, ownHighpass).connect(reverbReturn);
       reverbReturn.connect(masterInput);
 
       bus = {
@@ -1529,7 +1529,22 @@
   }
 
   // =========================
-  const openHats = new WeakMap(), kitGains = new WeakMap();
+  const openHats = new WeakMap(), kitGains = new WeakMap(), polishedKits = new WeakMap();
+  function polishedKit(ctx,destination){
+    if(polishedKits.has(destination))return polishedKits.get(destination);
+    const nodes=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
+    const input=own(ctx.createGain()),shape=own(ctx.createWaveShaper()),compressor=own(ctx.createDynamicsCompressor());
+    // Unity small-signal gain, with a gently rounded knee at higher kit peaks.
+    const curve=new Float32Array(4097);
+    for(let i=0;i<curve.length;i++){const x=2*i/(curve.length-1)-1;curve[i]=Math.tanh(1.4*x)/1.4;}
+    shape.curve=curve;shape.oversample='2x';
+    compressor.threshold.value=-24;compressor.knee.value=12;compressor.ratio.value=1.5;
+    compressor.attack.value=.015;compressor.release.value=.12;
+    const output=own(ctx.createGain());output.gain.value=.63; // Offset native compressor gain compensation.
+    input.connect(shape);shape.connect(compressor);compressor.connect(output);output.connect(destination);
+    if(ctx!==audioContext)spatialStates.get(ctx).nodes.push(...nodes);
+    polishedKits.set(destination,input);return input;
+  }
   function scheduleKit(ctx, destination, note, time) {
     if(note.kind==='kit-stop'){
       for(const old of kitGains.get(ctx)||[])if(old.end>time){
@@ -1539,6 +1554,7 @@
       }
       kitGains.delete(ctx);openHats.delete(ctx);return;
     }
+    if(note.kitPolish)destination=polishedKit(ctx,destination);
     const nodes=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
     const end=time+note.duration, amp=own(ctx.createGain()), filter=own(ctx.createBiquadFilter());
     let releaseAt=end+(note.kitDelay?note.kitBeat+.03:.03);
@@ -1584,7 +1600,7 @@
         ringing=[];
       } else ringing.push({gain:amp.gain,time,peak,end});
       openHats.set(ctx,ringing);
-      const high=own(ctx.createBiquadFilter());high.type='highpass';high.frequency.value=note.kit808?7000:3400;high.Q.value=.6;high.connect(filter);
+      const high=own(ctx.createBiquadFilter());high.type='highpass';high.frequency.value=note.kitPolish?8500:note.kit808?7000:3400;high.Q.value=.6;high.connect(filter);
       const mix=own(ctx.createGain());mix.gain.value=note.kit808?.65:.13;
       if(note.kit808){
         const band=own(ctx.createBiquadFilter());band.type='bandpass';band.frequency.value=10000;band.Q.value=.65;
@@ -1879,7 +1895,7 @@
         roomProfile === "spectral" ? undefined : offlineMaster, 0, roomProfile);
       offlinePreDelay.connect(offlineReverb);
       offlineReverb.connect(offlineReverbLP);
-      highpassOutput(offlineCtx, offlineReverbLP, sessionSnapshot.highpass ? 40 : 0, ownHighpass).connect(offlineReturn);
+      highpassOutput(offlineCtx, offlineReverbLP, sessionSnapshot.highpass ? (sessionSnapshot.version >= 34 ? 180 : 40) : 0, ownHighpass).connect(offlineReturn);
       offlineReturn.connect(masterInput);
       automateMix(offlineMaster, offlineSend, 0, sessionSnapshot.density);
       if (sessionSnapshot.modular && sessionSnapshot.version >= 25 && typeof offlineCtx.suspend === "function" && typeof offlineCtx.resume === "function") {
@@ -2048,7 +2064,7 @@
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
-        if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") return {...note,time,noiseSeed:event.seed,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
+        if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") return {...note,time,noiseSeed:event.seed,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
           grains: window.OpenModular.granularPlan(event.seed, note.sources.length),
           sources: note.sources.map(source => planEvent({ seed: source.seed, notes: [source.note] }, 0, 23).notes[0]) };
@@ -2142,7 +2158,7 @@
       if (ctx.state !== "running") throw Error("Audio could not start. Press Play to try again.");
       stopAllManual(true);
       sessionSnapshot = null;
-      buildMixBus(seed, window.OpenModular.roomSeconds(version), window.OpenModular.roomProfile(version), version >= 12, false);
+      buildMixBus(seed, window.OpenModular.roomSeconds(version), window.OpenModular.roomProfile(version), version >= 12, false, version >= 34 ? 180 : 40);
       currentVersion = version;
       automateMix(bus.masterGain, bus.reverbSend, bus.origin, 0.12);
       isPlaying = true;

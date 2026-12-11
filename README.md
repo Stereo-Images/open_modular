@@ -33,6 +33,8 @@ The original format-23 four-window bell and organ notes, timing, and timbres are
 
 The palette includes major/minor ninths, sixth/ninth chords, and suspended ninths. Each supporting organ note has an independent oscillator bank, envelope, stereo position, high-pass filter, slow flange, partially wet filter movement, and airy reverb send. Attacks vary between **220–400 ms**, followed by the original hold and **450 ms** release. Organ levels stay beneath the bell.
 
+Current tuning removes triplet flurries: ornaments use only straight or lightly swung sixteenths. The hi-hat high-pass is now **8.5 kHz** (Q 0.6), and the shared reverb return high-pass is **180 Hz**. The dry bells, organ and bass retain their existing processing. A shared drum bus adds gentle saturation (`tanh(1.4x)/1.4`, 2× oversampling) followed by compression: **−24 dB threshold, 1.5:1 ratio, 12 dB knee, 15 ms attack, 120 ms release**, with a **0.63 output trim (about −4 dB)** to offset the native compressor’s internal gain compensation. Earlier saved scores retain their original processing. The historical rhythm details below describe format 33; new format-34 performances replace its triplets with sixteenths.
+
 The kit stays in **4/4**, with one **78–104 BPM** clock per drum window. Harmony never speeds up or slows down a running window. At the entrance, the conductor reads the actual harmony, bell register and brightness, and bass register, then chooses a seeded integer tempo from this table:
 
 | Harmony and register at entry | Tempo band |
