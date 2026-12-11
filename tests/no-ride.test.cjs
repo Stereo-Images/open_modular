@@ -62,7 +62,7 @@ test('ordinary Play can generate the exact delivered Luminous take through the n
  const clients=Array.from({length:4},()=>connect('melodic'));clients.push(connect('drummer'));
  const host=clients[0];host.send({type:'play',tone:121,seed:42});
  host.send({type:'performance',request:1});const recipe=host.messages.find(m=>m.type==='recipe').recipe;
- assert.equal(recipe.planner,'quiet-hat-study');assert.equal(draws.length,0);
+ assert.equal(recipe.planner,'bloom-study');assert.equal(draws.length,0);
  for(let i=0;i<4600;i++){now=i/5;host.send({type:'ping'});tick();}
  host.send({type:'score',request:2});const score=host.messages.findLast(m=>m.type==='score').score;
  assert.ok(!host.messages.some(m=>m.type==='error'));
@@ -70,5 +70,5 @@ test('ordinary Play can generate the exact delivered Luminous take through the n
  const names=new Map([...recipe.players.map((p,i)=>[p.id,'w'+i]),[recipe.drummer.id,'d']]);
  const normalized=core.validateScore({...score,events:score.events.map(e=>({...e,performer:names.get(e.performer)}))});
  const hash=require('node:crypto').createHash('sha256').update(JSON.stringify(normalized)).digest('hex');
- assert.equal(hash,'a227a6e5ca42aeb72299a3fba46e860f2403e7ae5b4f2e063268e90753d56b16');
+ assert.equal(hash,'b0cd9e9a511f7888cf22c4e51415bad10445aa75a3bc31ba75891939f47e4559');
 });

@@ -2161,7 +2161,7 @@ test('reference bell and organ playback keeps legacy voices with wet-only room m
  live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
 });
 
-for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['climate',47],['warm-arc',48],['reference-voicing',49],['gentle-bell',50],['no-ride',52]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
+for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['climate',47],['warm-arc',48],['reference-voicing',49],['gentle-bell',50],['no-ride',52],['bloom',53]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
  const score={...require(`./fixtures/${name}-score.cjs`)(),version},live=modularAudioHarness(),offline=modularAudioHarness();
  await live.sandbox.OpenModularAudio.start(42,version);
  for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:e.time+2.5}));}

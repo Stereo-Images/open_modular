@@ -269,3 +269,5 @@ Format 50 replaces the late metallic bell variations with a single harmonic bell
 Format 51 restores the complete format-49 bell sound and removes only the ride cymbal. Format-51 scores must equal validated format-49 scores with ride events removed, across all routes, Short/Long, different roots and rosters, polling, live/export recipes and membership changes. Saved format-50 gentle-bell scores remain unchanged. Renderer checks compare the restored voices with format 49, and native export/reload checks use a passage from the second half. The current score validator rejects ride events.
 
 Format 52 retains the same no-ride score events and lowers closed and open hi-hats, including their echoes, to 70% of their previous level. The existing current-playback, ordinary-Play and native-export checks exercise format 52; historical format-51 replay retains its previous mix.
+
+Format 53 adds a Long-only organ expansion across the second rhythmic stretch. Tests compare all original score events with format 52, check the unchanged opening and return at the close, and exercise live/offline parity and repeatable native rendering of a late passage.

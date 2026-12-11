@@ -1,7 +1,7 @@
 /* A shared conductor, with one explicitly started audio host for every voice. */
 "use strict";
-importScripts("modular-core.js?v=modular-62");
-const { QuietHatStudyEnsemble, clock } = OpenModular;
+importScripts("modular-core.js?v=modular-63");
+const { BloomStudyEnsemble, clock } = OpenModular;
 const clients = new Map();
 let ensemble = null, host = null, nextId = 0, lastState = 0, performanceLength = null, performanceRecipe = null;
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
@@ -56,7 +56,7 @@ self.onconnect = ({ ports: [port] }) => {
           if (!players.some(c => c === client)) throw Error("This player is not ready.");
           if(client.config.role==='drummer')throw Error('Press Play in a melodic player to start the ensemble.');
           if (players.filter(p=>p.config.role!=='drummer').length > OpenModular.MAX_MEMBERS) throw Error("Open at most eight player windows in this room.");
-          ensemble = new QuietHatStudyEnsemble({ seed: data.seed >>> 0, tone: data.tone, now });
+          ensemble = new BloomStudyEnsemble({ seed: data.seed >>> 0, tone: data.tone, now });
           host = client.id;
           performanceLength = client.config.length;
           for (const player of players) ensemble.join(player.id, { seed: newSeed(), ...player.config, now });
