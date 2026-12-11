@@ -169,7 +169,16 @@ test('long-tail scores render extended room sound, sustained bells, overlap head
   expect(errors).toEqual([]);
 });
 
-test('a fifth player rotates through shared four-voice blocks without doubled pitches', async ({ context }) => {
+test('a fifth player participates in shared variable-density blocks without doubled pitches', async ({ context }) => {
+  await context.addInitScript(()=>{
+    window.blockStates=[];
+    const NativeWorker=window.SharedWorker;
+    window.SharedWorker=new Proxy(NativeWorker,{construct(Target,args){
+      const worker=new Target(...args);
+      worker.port.addEventListener('message',({data})=>{if(data.type==='state'&&data.members?.length===5)blockStates.push(data);});
+      return worker;
+    }});
+  });
   const pages=[];
   for(let i=0;i<5;i++){
     const page=await context.newPage();await page.goto('/modular.html?room=resting-quartet');
@@ -177,10 +186,12 @@ test('a fifth player rotates through shared four-voice blocks without doubled pi
   }
   await pages[0].locator('#modularPlay').click();
   for(const page of pages)await expect(page.locator('#ensembleStatus')).toHaveText('5 voices · 121 Hz');
-  // Read one state snapshot so a boundary cannot move between separate UI reads.
-  await expect.poll(()=>pages[0].evaluate(()=>document.getElementById('windowStatus').textContent)).toMatch(/Hz$/);
-  const statuses=await Promise.all(pages.map(p=>p.locator('#windowStatus').textContent()));
-  expect(statuses.filter(t=>t.includes('Resting'))).toHaveLength(1);
+  // Read one conductor snapshot, rather than separate UI reads across a boundary.
+  await expect.poll(()=>pages[0].evaluate(()=>blockStates.at(-1)?.members.filter(m=>m.role!=='Resting'&&m.frequency).length??0)).toBeGreaterThanOrEqual(2);
+  const state=await pages[0].evaluate(()=>blockStates.at(-1)),active=state.members.filter(m=>m.role!=='Resting'&&m.frequency);
+  expect(active.length).toBeLessThanOrEqual(4);
+  expect(state.members.filter(m=>m.role==='Resting')).toHaveLength(5-active.length);
+  expect(new Set(active.map(m=>((Math.round(12*Math.log2(m.frequency/121))%12)+12)%12)).size).toBe(active.length);
   await pages[0].locator('#modularStop').click();
   for(const page of pages)await expect(page.locator('#modularPlay')).toBeEnabled();
 });

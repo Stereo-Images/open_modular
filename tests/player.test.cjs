@@ -2161,7 +2161,7 @@ test('reference bell and organ playback keeps legacy voices with wet-only room m
  live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
 });
 
-for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['climate',47]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
+for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['climate',47],['warm-arc',48]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
  const score=require(`./fixtures/${name}-score.cjs`)(),live=modularAudioHarness(),offline=modularAudioHarness();
  await live.sandbox.OpenModularAudio.start(42,version);
  for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:e.time+2.5}));}
@@ -2258,7 +2258,7 @@ test('ride wash survives hat chokes but obeys the common kit cut and releases al
 
 test('format-46 damps only the kick body and retains the exact format-45 attack branch',async()=>{
  const attacks=[];
- for(const version of [45,46,47])for(const duration of [.42,.005]){
+ for(const version of [45,46,47,48])for(const duration of [.42,.005]){
   const h=modularAudioHarness(),score={format:'open-modular',version,seed:42,tone:121,events:[
    {time:1,seed:81,performer:'d',spectralMotion:{seed:42,clock:0,level:0,target:1},notes:[{kind:'kick',bpm:120,duration,velocity:.58,open:false,choke:.012,pan:0,cutoff:360}]},
    {time:1.1,seed:0,performer:'d',spectralMotion:{seed:42,clock:.1,level:0,target:0},notes:[{kind:'kit-stop',duration:.005}]}
@@ -2280,5 +2280,24 @@ test('format-46 damps only the kick body and retains the exact format-45 attack 
   ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
   assert.ok(ctx.nodes.every(n=>n.kind!=='oscillator'||n.disconnected));
  }
- assert.deepEqual(attacks[0],attacks[1]);assert.deepEqual(attacks[1],attacks[2]);
+ assert.deepEqual(attacks[0],attacks[1]);assert.deepEqual(attacks[1],attacks[2]);assert.deepEqual(attacks[2],attacks[3]);
+});
+
+test('format-48 shades the static bell filter without changing its pitch, FM or envelope',async()=>{
+ const fixture=require('./fixtures/warm-arc-score.cjs')(),event=fixture.events.find(e=>e.notes[0].kind==='bell'),renders=[];
+ for(const version of [47,48]){
+  const h=modularAudioHarness(),score={...fixture,version,events:[{...event,time:1}]};
+  const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+  const carriers=ctx.nodes.filter(n=>n.kind==='oscillator'&&n.startTime===1&&n.connections[0]?.connections[0]?.kind==='filter');
+  assert.equal(carriers.length,2);
+  const filters=carriers.map(n=>n.connections[0].connections[0]);
+  assert.ok(filters.every(n=>n.type==='lowpass'&&n.frequency.events.length===0));
+  renders.push({cutoffs:filters.map(n=>n.frequency.value),qs:filters.map(n=>n.Q.value),
+   oscillators:ctx.nodes.filter(n=>n.kind==='oscillator'&&n.startTime===1).map(n=>({frequency:n.frequency.value,automation:n.frequency.events,stop:n.stopTime})),
+   gains:ctx.nodes.filter(n=>n.kind==='gain').map(n=>n.gain.events)});
+  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ }
+ assert.deepEqual(renders[1].cutoffs,renders[0].cutoffs.map(x=>x*.9));
+ assert.deepEqual(renders[1].qs,[-3.1,-3.1]);assert.deepEqual(renders[0].qs,[.6,.6]);
+ assert.deepEqual(renders[1].oscillators,renders[0].oscillators);assert.deepEqual(renders[1].gains,renders[0].gains);
 });

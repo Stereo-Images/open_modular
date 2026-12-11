@@ -92,7 +92,7 @@
     async function generatePerformance() {
       const recipe = await requestScore("performance");
       if (!recipe?.players?.length) throw Error("Start at least one player first.");
-      const planner = new Worker("modular-export-worker.js?v=modular-57");
+      const planner = new Worker("modular-export-worker.js?v=modular-58");
       try {
         return await new Promise((resolve, reject) => {
           planner.onmessage = ({ data }) => {
@@ -137,7 +137,7 @@
       update();
       try {
         const seed = crypto.getRandomValues(new Uint32Array(1))[0];
-        if (!await audio.start(seed, 47) || request !== revision) return;
+        if (!await audio.start(seed, 48) || request !== revision) return;
         configure();
         post({ type: "play", tone, seed });
       } catch (error) { if (request === revision) stop(error.message); }
@@ -199,7 +199,7 @@
     function connect() {
       if (worker) { worker.port.postMessage({ type: "disconnect" }); worker.port.close(); }
       ready = false;
-      worker = new SharedWorker(new URL("modular-worker.js?v=modular-57", location.href), { name: `open-modular-57-${room}` });
+      worker = new SharedWorker(new URL("modular-worker.js?v=modular-58", location.href), { name: `open-modular-58-${room}` });
       worker.onerror = () => fail("Modular could not connect. Reload this page to try again.");
       worker.port.onmessageerror = () => fail("The ensemble connection failed. Reload to try again.");
       worker.port.onmessage = ({ data }) => {
@@ -210,12 +210,20 @@
             id = data.id;
             if (["short", "long"].includes(data.length)) $("modularLength").value = data.length;
             ready = true; configure(true); update(); break;
-          case "state":
+          case "state": {
+            const lostHost = ensemble.audioHost && !data.audioHost && (joined || joining);
             ensemble = data;
+            if (lostHost && !replaying) {
+              revision++;
+              joined = joining = startingAudio = false;
+              audio.stop();
+              message("The audio window stopped. Press Play to start again.");
+            }
             if (data.members.length && !replaying) $("modularTone").value = data.tone;
             if (joined && !data.members.some(m => m.id === id)) joined = false;
             update();
             break;
+          }
           case "groupStarted":
             joining = false;
             joined = data.members.some(m => m.id === id);
