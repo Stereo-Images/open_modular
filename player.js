@@ -636,7 +636,7 @@
       const origin = audioContext.currentTime + 0.05;
       initializeNoteDrift(audioContext, seed);
       if(version>=39&&version<=40)initializeDubRoom(audioContext,reverbNode.buffer,origin);
-      if([41,42,43,44,45,46,47,48,49].includes(version))spatialStates.get(audioContext).referenceRoom={low:reverbLP,until:origin};
+      if([41,42,43,44,45,46,47,48,49,50].includes(version))spatialStates.get(audioContext).referenceRoom={low:reverbLP,until:origin};
       const sendOutput = highpassOutput(audioContext, reverbSend, highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(reverbPreDelay);
       resonators = createMovingResonators(audioContext, sendOutput, reverbPreDelay, undefined,
@@ -2111,7 +2111,7 @@
       offlineMaster.connect(offlineCtx.destination);
       initializeNoteDrift(offlineCtx, sessionSnapshot.seed);
       if(sessionSnapshot.modular&&sessionSnapshot.version>=39&&sessionSnapshot.version<=40)initializeDubRoom(offlineCtx,offlineReverb.buffer,0,exportDuration);
-      if(sessionSnapshot.modular&&[41,42,43,44,45,46,47,48,49].includes(sessionSnapshot.version))spatialStates.get(offlineCtx).referenceRoom={low:offlineReverbLP,until:0};
+      if(sessionSnapshot.modular&&[41,42,43,44,45,46,47,48,49,50].includes(sessionSnapshot.version))spatialStates.get(offlineCtx).referenceRoom={low:offlineReverbLP,until:0};
       const sendOutput = highpassOutput(offlineCtx, offlineSend, sessionSnapshot.highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(offlinePreDelay);
       offlineResonators = createMovingResonators(offlineCtx, sendOutput, offlinePreDelay, exportDuration,
@@ -2279,13 +2279,14 @@
       }
     }
     function planEvent(event, time, version = currentVersion) {
-      const softBell = version === 48 || version === 49;
+      const softBell = version === 48 || version === 49 || version === 50;
       const warmBell = version === 49;
+      const gentleBell = version === 50;
       const deepKick = version >= 43;
       const forwardKick = version >= 44;
       const foregroundKit = version >= 45;
       const mutedKick = version >= 46;
-      const reference = [41,42,43,44,45,46,47,48,49].includes(version);
+      const reference = [41,42,43,44,45,46,47,48,49,50].includes(version);
       if(reference)version=version>=42?37:36;
       const random = mulberry32(event.seed);
       const spatial = mulberry32((event.seed ^ 0x57E2E0) >>> 0);
@@ -2349,7 +2350,7 @@
               }
             }
             if (version >= 17 && Number.isInteger(note.production.bellProfile)) {
-              const profile = window.OpenModular.BELL_PROFILES[note.production.bellProfile];
+              const profile = window.OpenModular.BELL_PROFILES[gentleBell ? 0 : note.production.bellProfile];
               const variation = mulberry32((event.seed ^ 0x42454C4C) >>> 0);
               const shade = 0.96 + variation() * 0.08;
               planned.filterCutoff = Math.min(6000, note.freq * profile.cutoff * (clearBell ? 1.2 : 1));
@@ -2370,6 +2371,13 @@
             if (warmBell) {
               planned.filterCutoff = Math.min(planned.filterCutoff, 1400);
               for (const voice of planned.voices) voice.modIndex = Math.min(voice.modIndex, .9);
+            }
+            if (gentleBell) {
+              // Enforce the same restrained harmonic sound in live playback,
+              // imported scores and export, regardless of historical FM fields.
+              planned.filterCutoff = Math.min(note.freq * 3, 1050);
+              planned.fmEnvelope = window.OpenModular.gentleBellFM(note.duration);
+              for (const voice of planned.voices) { voice.modRatio = 2; voice.modIndex = .45; }
             }
           }
         }

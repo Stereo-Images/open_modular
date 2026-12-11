@@ -270,7 +270,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(49);
+  expect(score.version).toBe(50);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
@@ -774,7 +774,7 @@ test('native reference bell and organ motion exports reproducibly with complete 
  console.log('Reference WAV',{duration,peak,diff,endpoint});
 });
 
-for(const name of ['warm','foreground','muted-kick','climate','warm-arc','reference-voicing']) test(`native ${name} study bell and organ motion exports reproducibly with complete tails`,async({page})=>{
+for(const name of ['warm','foreground','muted-kick','climate','warm-arc','reference-voicing','gentle-bell']) test(`native ${name} study bell and organ motion exports reproducibly with complete tails`,async({page})=>{
  test.setTimeout(240000);await open(page,'reference-native-export');
  const score=require(`../fixtures/${name}-score.cjs`)();
  const render=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'reference.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
@@ -785,6 +785,43 @@ for(const name of ['warm','foreground','muted-kick','climate','warm-arc','refere
  expect(duration).toBeGreaterThanOrEqual(end+2);expect(duration).toBeLessThanOrEqual(end+25.466);
  let endpoint=0;for(let i=a.length-400;i<a.length;i+=2)endpoint=Math.max(endpoint,Math.abs(a.readInt16LE(i)));expect(endpoint).toBeLessThanOrEqual(4);
  console.log('Reference WAV',{duration,peak,diff,endpoint});
+});
+
+test('native gentle bell removes upper partial energy from a late Long strike',async({page})=>{
+ test.setTimeout(180000);await open(page,'gentle-bell-spectrum');
+ const core=require('../../modular-core'),e=new core.ReferenceVoicingStudyEnsemble({seed:42,tone:121,now:0});
+ for(let i=0;i<4;i++)e.join('w'+i,{seed:81+i*136,length:'long',now:0});
+ for(let i=0;i<2400;i++)e.plan(i/5);
+ const source=core.validateScore(e.snapshot(480));
+ const late=source.events.find(x=>x.time>400&&x.notes[0].kind==='bell'&&x.notes[0].freq>300&&x.notes[0].duration>3);
+ expect(late).toBeTruthy();const results=[];
+ for(const version of [49,50]){
+  const score={...source,version,events:[{...late,time:1}]};await scoreControls(page);
+  await page.locator('#loadScore').setInputFiles({name:'late-bell.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});
+  const download=page.waitForEvent('download');await page.locator('#exportScore').click();
+  const wav=await fs.readFile(await(await download).path()),sr=wav.readUInt32LE(24),n=sr*3;
+  // Compare the third partial with the fundamental, so a gain-only change
+  // cannot pass. Windowed bins include both slightly detuned carriers.
+  const samples=new Float64Array(n);let total=0;
+  for(let i=0;i<n;i++){
+   const frame=sr+i,x=(wav.readInt16LE(44+frame*4)+wav.readInt16LE(46+frame*4))/2;
+   samples[i]=x*(.5-.5*Math.cos(2*Math.PI*i/(n-1)));total+=x*x;
+  }
+  function bandEnergy(hz){
+   const center=Math.round(hz*n/sr);let energy=0;
+   for(let k=center-3;k<=center+3;k++){
+    const coefficient=2*Math.cos(2*Math.PI*k/n);let a=0,b=0;
+    for(const x of samples){const next=x+coefficient*a-b;b=a;a=next;}
+    energy+=a*a+b*b-coefficient*a*b;
+   }
+   return energy;
+  }
+  expect(total).toBeGreaterThan(1000);
+  results.push({ratio:bandEnergy(late.notes[0].freq*3)/bandEnergy(late.notes[0].freq),rms:Math.sqrt(total/n)});
+ }
+ expect(results[1].ratio).toBeLessThan(results[0].ratio*.25);
+ expect(results[1].rms).toBeGreaterThan(results[0].rms*.6);
+ console.log('Late bell upper-frequency ratio',results);
 });
 
 test('native foreground kit has a stronger dry floor, audible hats and silent mute tails',async({page})=>{
