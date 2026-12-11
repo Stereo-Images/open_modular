@@ -260,7 +260,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(46);
+  expect(score.version).toBe(47);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
@@ -764,7 +764,7 @@ test('native reference bell and organ motion exports reproducibly with complete 
  console.log('Reference WAV',{duration,peak,diff,endpoint});
 });
 
-for(const name of ['warm','foreground','muted-kick']) test(`native ${name} study bell and organ motion exports reproducibly with complete tails`,async({page})=>{
+for(const name of ['warm','foreground','muted-kick','climate']) test(`native ${name} study bell and organ motion exports reproducibly with complete tails`,async({page})=>{
  test.setTimeout(240000);await open(page,'reference-native-export');
  const score=require(`../fixtures/${name}-score.cjs`)();
  const render=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'reference.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};

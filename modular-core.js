@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 46;
+  const VERSION = 47;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -1316,7 +1316,8 @@
     makeBlock(at) {
       const available = [...this.members.values()].filter(m => !m.ending);
       if (!available.length) return [];
-      const count = Math.min(available.length, this.blockIndex % 12 === 8 ? 2 : MAX_UPPER_VOICES);
+      const count = this.blockVoiceLimit ? this.blockVoiceLimit(at, available.length) :
+        Math.min(available.length, this.blockIndex % 12 === 8 ? 2 : MAX_UPPER_VOICES);
       const offset = Math.floor(this.blockIndex / 2) % available.length;
       const players = Array.from({ length: count }, (_, i) => available[(offset + i) % available.length]);
       // Keep a window in its existing register whenever practical.
@@ -1338,7 +1339,7 @@
       const durations = change ? [[3, 1], [4, 3], [5, 4], [6, 3], [7, 2]] : [[1, 1], [2, 2], [3, 3], [4, 3], [5, 2], [6, 1], [7, 1]];
       const duration = this.span = choose(durations.map(([value, weight]) => ({ value, weight })), this.timingRng);
       const pitches = this.selectVoicing(players, change);
-      const thin = count <= 2 && available.length > 2;
+      const thin = count <= 2 && available.length > 2 && !this.keepSparseBass;
       const swelling = duration >= 4 && count >= 2 && this.blockIndex > 0 && this.textureRng() < 0.28
         ? Math.floor(this.textureRng() * (count - 1)) : -1;
       const makeEvent = (member, notes, seed) => ({ id: ++this.sequence, at, seed, performer: member.id, notes,
@@ -1512,8 +1513,10 @@
         this.phraseRemaining = 3 + Math.floor(this.melodyRng() * 3);
         if (this.melodyHistory.length && this.melodyRng() < 0.7) this.melodyDirection *= -1;
       }
+      const supportingVoicings = semi => this.supportingVoicings ? this.supportingVoicings(organs.length, semi) :
+        melodyVoicings(this.tone, this.chord, organs.length, semi);
       const options = this.melodyScale.filter(semi =>
-        !(semi === last && this.repeatCount >= 4) && melodyVoicings(this.tone, this.chord, organs.length, semi).length);
+        !(semi === last && this.repeatCount >= 4) && supportingVoicings(semi).length);
       if (!options.some(n => Math.sign(n - last) === this.melodyDirection)) this.melodyDirection *= -1;
       let lastIndex = this.melodyScale.indexOf(last);
       if (lastIndex < 0 && last !== undefined) lastIndex = this.melodyScale.reduce((best, n, i, a) =>
@@ -1542,7 +1545,7 @@
       this.melodyHistory.push(melody);
       this.melodyHistory = this.melodyHistory.slice(-8);
       this.phraseRemaining--;
-      const voicings = melodyVoicings(this.tone, this.chord, organs.length, melody).map(notes => {
+      const voicings = supportingVoicings(melody).map(notes => {
         let cost = 0;
         for (let i = 0; i < notes.length; i++) {
           const previous = this.soundingPitches.get(organs[i].performer) ??
@@ -2579,7 +2582,8 @@
       const recall=[4,5,6].includes(section.index)&&this.openingFigure.length===figureLength;
       if(recall&&!this.recalled.has(section.key)){
         if(this.returnKey!==section.key){this.returnKey=section.key;this.returnIndex=0;}
-        const remembered=this.openingFigure[this.returnIndex];
+        const original=this.openingFigure[this.returnIndex];
+        const remembered=this.revoiceRecollection?this.revoiceRecollection(original,events,previousRepeats):original;
         const last=this.melodyHistory.at(-2),semi=Math.round(12*Math.log2(remembered.freq/this.tone));
         // Never turn a remembered figure into five repeated strikes.
         if(!(last===semi&&previousRepeats>=4)){
@@ -2589,7 +2593,8 @@
           kept.forEach((e,i)=>e.notes[0].freq=remembered.organs[i]);
           const upper=[remembered.freq,...kept.map(e=>e.notes[0].freq)].map(f=>pc(Math.round(12*Math.log2(f/this.tone))));
           const oldRoot=remembered.bass===undefined?null:pc(Math.round(12*Math.log2(remembered.bass/this.tone)));
-          const pivot=BLOCK_CHORDS.filter(c=>['IVmaj9','vi9','Imaj9','ii9'].includes(c.name))
+          const pivot=(this.recollectionPivotOptions?this.recollectionPivotOptions():
+            BLOCK_CHORDS.filter(c=>['IVmaj9','vi9','Imaj9','ii9'].includes(c.name)))
             .find(c=>c.tones[0]!==oldRoot&&upper.every(n=>c.tones.includes(n)));
           const harmony=pivot?.name??remembered.harmony;
           if(bass){
@@ -3432,6 +3437,135 @@
     snapshot(now) { return { ...super.snapshot(now), version: 46 }; }
   }
 
+  // One stationary route per study. Density, dwell and bass inversion evolve
+  // independently of the instrument streams; saved formats retain their routes.
+  const climateChord = (name, tones, color, sparse = false, borrowed = false) =>
+    Object.freeze({ name, tones: Object.freeze(tones), color, sparse, borrowed, includeRoot: true });
+  const CLIMATE_ROUTES = Object.freeze([
+    { name: 'Cool Dorian', scale: [0, 2, 3, 5, 7, 9, 10], chords: [
+      climateChord('i9', [0, 3, 7, 10, 2], 3),
+      climateChord('IV6', [5, 9, 0, 2], 9),
+      climateChord('v9', [7, 10, 2, 5, 9], 10),
+      climateChord('isus2', [0, 2, 7], 7, true)] },
+    { name: 'Borrowed light', scale: SCALE, chords: [
+      climateChord('Imaj9', [0, 4, 7, 11, 2], 4),
+      climateChord('iii7', [4, 7, 11, 2], 7),
+      climateChord('bVIImaj9', [10, 2, 5, 9, 0], 10, false, true),
+      climateChord('Isus2', [0, 2, 7], 7, true)] },
+    { name: 'Luminous', scale: SCALE, chords: [
+      climateChord('Imaj9', [0, 4, 7, 11, 2], 4),
+      climateChord('ii7', [2, 5, 9, 0], 5),
+      climateChord('IVsus2', [5, 7, 0], 0, true),
+      climateChord('vi9', [9, 0, 4, 7, 11], 0)] }
+  ].map(route => Object.freeze({ ...route, scale: Object.freeze([...route.scale]), chords: Object.freeze(route.chords) })));
+  function climateMelody(tone, route, chord) {
+    const tones = chord.sparse || chord.borrowed ? chord.tones : route.scale;
+    const notes = [];
+    for (let semi = 0; semi <= 24; semi++) {
+      const freq = tone * 2 ** (semi / 12);
+      if (freq >= 220 && freq <= BELL_CEILING && tones.includes(pc(semi))) notes.push(semi);
+    }
+    return notes;
+  }
+  function climateVoicings(tone, chord, count, lead) {
+    return melodyVoicings(tone, chord, count, lead).filter(notes => {
+      const tones = [lead, ...notes].map(pc);
+      return (!count || tones.includes(chord.color)) &&
+        (count < 2 || !chord.name.includes('9') || tones.includes(chord.tones.at(-1)));
+    });
+  }
+  class ClimateStudyEnsemble extends MutedKickStudyEnsemble {
+    constructor(options) {
+      super(options);
+      // Preserve the earlier route draw, so its third option stays luminous.
+      const rng = random(this.seed ^ 0x5741524D);
+      // Leave enough sounding material even when the quieter final tail trims.
+      this.studySeconds = { short: 150 + Math.floor(rng() * 25), long: 650 + Math.floor(rng() * 225) };
+      this.route = CLIMATE_ROUTES[Math.floor(rng() * CLIMATE_ROUTES.length)];
+      this.chordSequence = this.route.chords;
+      this.keepSparseBass = true;
+      this.climatePlans = new Map();
+      this.previousClimateBass = null;
+    }
+    climatePlan(step) {
+      if (this.climatePlans.has(step)) return this.climatePlans.get(step);
+      this.ensureForm();
+      const iteration = Math.floor(step / 4), slot = step % 4, chord = this.chordSequence[slot];
+      const pass = random(this.seed ^ Math.imul(iteration + 1, 0x4457454C));
+      const patterns = this.form.short ? [[2, 3, 2, 1], [3, 2, 1, 2], [2, 1, 3, 2]] :
+        [[4, 6, 3, 5], [5, 3, 6, 4], [6, 4, 5, 3]];
+      const dwell = patterns[Math.floor(pass() * patterns.length)][slot];
+      const detail = random(this.seed ^ Math.imul(step + 1, 0x44454E53));
+      const upperLimit = chord.sparse ? 2 : detail() < .45 ? 3 : 4;
+      const inversion = detail();
+      const bassPc = !iteration || chord.borrowed || inversion < .6 ? chord.tones[0] :
+        inversion < .9 || chord.sparse ? pc(chord.tones[0] + 7) : chord.tones[1];
+      const result = { chord, iteration, slot, dwell, upperLimit, bassPc };
+      this.climatePlans.set(step, result);
+      return result;
+    }
+    blockVoiceLimit(at, available) {
+      const changing = !this.blockIndex || this.chordBlocks >= this.chordQuota;
+      const plan = this.climatePlan(this.sequenceStep - (changing ? 0 : 1));
+      const melody = climateMelody(this.tone, this.route, plan.chord);
+      for (let count = Math.min(available, plan.upperLimit); count > 0; count--)
+        if (blockVoicings(this.tone, plan.chord, count).length &&
+            melody.filter(lead => climateVoicings(this.tone, plan.chord, count - 1, lead).length).length >= 2) return count;
+      throw Error('No climate voicing fits this register.');
+    }
+    prepareHarmony(at) {
+      if (this.blockIndex && this.chordBlocks < this.chordQuota) return false;
+      const plan = this.climatePlan(this.sequenceStep);
+      this.chord = plan.chord; this.sequenceIteration = plan.iteration;
+      this.sequenceLog.push({ at, iteration: plan.iteration, step: plan.slot, harmony: this.chord.name,
+        blocks: plan.dwell, upperLimit: plan.upperLimit, bassPc: plan.bassPc });
+      this.sequenceStep++; this.chordBlocks = 0; this.chordQuota = plan.dwell;
+      if (this.blockIndex) this.harmonySerial++;
+      this.history.push(this.chord.name); this.history = this.history.slice(-8);
+      return true;
+    }
+    prepareMelody(at, events) {
+      this.melodyScale = climateMelody(this.tone, this.route, this.chord);
+      return events;
+    }
+    supportingVoicings(count, lead) { return climateVoicings(this.tone, this.chord, count, lead); }
+    bassPivotOptions() { return []; }
+    recollectionPivotOptions() { return []; }
+    revoiceRecollection(remembered, events, previousRepeats) {
+      const organs = events.filter(e => e.notes[0].kind === 'organ').sort((a,b) => a.notes[0].freq - b.notes[0].freq);
+      const bass = events.find(e => e.notes[0].kind === 'bass');
+      const last = this.melodyHistory.at(-2), wanted = Math.round(12 * Math.log2(remembered.freq / this.tone));
+      const options = this.melodyScale.filter(n => !(n === last && previousRepeats >= 4))
+        .flatMap(lead => this.supportingVoicings(organs.length, lead).map(notes => ({ lead, notes,
+          distance: Math.abs(lead - wanted), cost: notes.reduce((sum,n,i) => sum +
+            Math.abs(n - 12 * Math.log2(organs[i].notes[0].freq / this.tone)), 0) })));
+      options.sort((a,b) => a.distance - b.distance || a.cost - b.cost);
+      if (!options.length) throw Error('No remembered figure fits the current harmony.');
+      const chosen = options[0];
+      return { freq: this.tone * 2 ** (chosen.lead / 12), organs: chosen.notes.map(n => this.tone * 2 ** (n / 12)),
+        bass: bass?.notes[0].freq, harmony: this.chord.name, chordTones: [...this.chord.tones] };
+    }
+    makeBlock(at) {
+      const events = super.makeBlock(at), bass = events.find(e => e.notes[0].kind === 'bass');
+      if (bass) {
+        const plan = this.climatePlan(this.sequenceStep - 1), candidates = [];
+        for (let semi = -36; semi <= 0; semi++) {
+          const freq = this.tone * 2 ** (semi / 12);
+          if (pc(semi) === plan.bassPc && freq >= BASS_FLOOR && freq <= 100) candidates.push(semi);
+        }
+        candidates.sort((a,b) => Math.abs(a - (this.previousClimateBass ?? -17)) - Math.abs(b - (this.previousClimateBass ?? -17)));
+        const semi = candidates[0];
+        if (semi === undefined) throw Error('No bass inversion fits this register.');
+        bass.notes[0].freq = this.tone * 2 ** (semi / 12);
+        this.previousClimateBass = this.bassSemi = semi;
+        for (const cue of this.harmonicCues) if (Math.abs(cue.at - bass.at) < 1e-6) cue.bassFrequency = bass.notes[0].freq;
+      }
+      return events;
+    }
+    exportRecipe() { return { ...super.exportRecipe(), planner: 'climate-study' }; }
+    snapshot(now) { return { ...super.snapshot(now), version: 47 }; }
+  }
+
   class GranularLeadOrganEnsemble extends ScaleLeadOrganEnsemble {
     constructor(options) {
       super(options);
@@ -3500,7 +3634,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if ([41, 42, 43, 44, 45, 46].includes(input?.version)) {
+    if ([41, 42, 43, 44, 45, 46, 47].includes(input?.version)) {
       const clean = validateScoreInternal({ ...input, version: input.version >= 42 ? 37 : 36 }, input.version >= 45);
       return { ...clean, version: input.version, events: clean.events.map((event, index) => {
         const m = input.events[index].spectralMotion;
@@ -3731,7 +3865,7 @@
       ...(input.version>=39?{masterBpm:input.masterBpm}:{}),events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, HarmonicEnsemble, DubEnsemble, MovingDubEnsemble, ReferenceEnsemble, WarmStudyEnsemble, ForegroundStudyEnsemble, MutedKickStudyEnsemble, motionParameters, motionLevel, motionWetCutoff, motionHatCutoff, DUB, dubTone, dubClash, dubVoicings, openBellTimbre, openBellGesture, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, HarmonicEnsemble, DubEnsemble, MovingDubEnsemble, ReferenceEnsemble, WarmStudyEnsemble, ForegroundStudyEnsemble, MutedKickStudyEnsemble, ClimateStudyEnsemble, CLIMATE_ROUTES, motionParameters, motionLevel, motionWetCutoff, motionHatCutoff, DUB, dubTone, dubClash, dubVoicings, openBellTimbre, openBellGesture, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

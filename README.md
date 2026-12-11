@@ -24,15 +24,27 @@ Use the same desktop browser, profile, and site for all windows. Root tuning is 
 
 ## Reference arrangement
 
-New performances use **score format 46**; the public project version remains **v0.1.0**. The format-35 bell-and-organ instruments and register underpin a recurring chord form, with separate drummer controls. The reference recording is *Open_Modular_110_130_BPM_10min.wav*. Its exact saved score was not available; this restores the generating arrangement, not a claim of reproducing its particular random performance.
+New performances use **score format 47**; the public project version remains **v0.1.0**. The format-35 bell-and-organ instruments and register underpin a recurring chord form, with separate drummer controls. The reference recording is *Open_Modular_110_130_BPM_10min.wav*. Its exact saved score was not available; this restores the generating arrangement, not a claim of reproducing its particular random performance.
 
-The single lead bell stays within **220–415.3 Hz** and never strikes the same pitch more than **four consecutive times**. It retains a **5 ms attack**, the earlier pitch-relative low-pass filter, and evolving FM envelope. Dry lead notes do not overlap. Bell, organ and bass attacks share the drum clock: they fall on beats or eighth-note offbeats, including delayed bass entries. Block lengths follow that grid, while the warm envelopes and full room decays remain. The clock continues during drum rests, and tempo changes begin at shared beat boundaries. Up to three softer organ voices support it, avoiding duplicate upper pitch classes and semitone clusters; bass can descend to approximately **E1 (41.2 Hz)**. Each study chooses a recurring four-chord path through Imaj9, ii9, IVmaj9 and vi9. Compatible bass pivots use contrasting roots from the original arrangement.
+The single lead bell stays within **220–415.3 Hz** and never strikes the same pitch more than **four consecutive times**. It retains a **5 ms attack**, the earlier pitch-relative low-pass filter, and evolving FM envelope. Dry lead notes do not overlap. Bell, organ and bass attacks share the drum clock: they fall on beats or eighth-note offbeats, including delayed bass entries. Block lengths follow that grid, while the warm envelopes and full room decays remain. The clock continues during drum rests, and tempo changes begin at shared beat boundaries. Up to three softer organ voices support it, avoiding duplicate upper pitch classes and semitone clusters; bass can descend to approximately **E1 (41.2 Hz)**. Each study chooses one recurring four-chord route and keeps its tonal center throughout. Bass inversions stay inside the current chord.
 
 Each organ voice keeps its own registration, stereo position, slow flange, partially wet filter movement and air. Its original envelope and level remain beneath the bell. The spectral room retains long decays, with no added limiter or normalization.
 
 **Short lasts about 2–3 minutes; Long lasts 10–15 minutes, including the room decay.** New windows share the original study clock. Short uses an opening, one groove, open space and a remembered ending. Long adds a larger main groove, recollection and a groove return before the coda.
 
-The four-chord sequence repeats throughout the study; Long holds each harmony for more blocks. Melodic phrases and economical organ voicings vary over that recurring foundation. Each complete pass has its own seeded FM gesture and depth, giving the bells a related but different color. The coda recalls the opening figure and its first-pass color. The reference pitch-relative bell filter and 5 ms attack stay intact; no continuous dry-bell filter sweep is introduced. Infinite is not offered for new performances; historical Infinite scores remain replayable.
+New performances choose roughly equally among three harmonic climates. These examples use C for readability; the root control sets the actual tuning.
+
+| Route | Chord sequence | Example in C |
+| --- | --- | --- |
+| Luminous | Imaj9 → ii7 → IVsus2 → vi9 | Cmaj9 → Dm7 → Fsus2 → Am9 |
+| Cool Dorian | i9 → IV6 → v9 → isus2 | Cm9 → F6 → Gm9 → Csus2 |
+| Borrowed light | Imaj9 → iii7 → bVIImaj9 → Isus2 | Cmaj9 → Em7 → B♭maj9 → Csus2 |
+
+The luminous route retains the earlier I–ii–IV–vi direction. Dorian uses a minor tonic, major IV and minor v; Borrowed light introduces one B♭-major color before returning through the suspended tonic. No route modulates or substitutes a different progression in later sections.
+
+The four slots alternate richer and sparser voicings. A sus2 slot has at most one organ voice beneath the bell, with no third or seventh added; bass can continue underneath. Rich slots vary between two and three organ voices as passes return. Their third (or identifying borrowed tone) and ninth are included when enough voices are available. Bass establishes the roots on the first pass, then occasionally uses a fifth or third in the same chord, held through that harmonic span; the borrowed chord keeps its root.
+
+Dwell is uneven but beat-aligned: Short gives a chord one to three bell attacks, while Long gives it three to six. Different passes redistribute these dwell counts without changing the chord order. Melodic phrases and economical organ voicings vary over that recurring foundation. Each complete pass has its own seeded FM gesture and depth, giving the bells a related but different color. Later recollections fit the opening figure to the current chord, keeping its original pitches wherever compatible; they do not interrupt the route. The coda restores the first-pass FM color. The reference pitch-relative bell filter and 5 ms attack stay intact; no continuous dry-bell filter sweep is introduced. Infinite is not offered for new performances; historical Infinite scores remain replayable.
 
 ## Drum windows and room motion
 
@@ -54,7 +66,7 @@ Expand **Keep a performance** in a player to save the captured ensemble score, l
 
 Exports are **44.1 kHz, 16-bit stereo WAV**. Rendering retains the complete room, trimming only final padding below −80 dBFS with at least two seconds beyond the dry notes and the last above-threshold sample. Interior gaps are never trimmed. Supported browsers schedule long exports in small batches and release finished voices. Browsers without offline suspension schedule the score upfront; long exports still require substantial memory.
 
-Saved formats **1–18 and 22–45** retain their historical planners and rendering, including the later four-bell experiments. [Format-38 notes](docs/harmonic-variation.md) and [format-39/40 notes](docs/dub-refinements.md) document those earlier experiments. The separate solo player retains its sound and generator.
+Saved formats **1–18 and 22–46** retain their historical planners and rendering, including the later four-bell experiments. [Format-38 notes](docs/harmonic-variation.md) and [format-39/40 notes](docs/dub-refinements.md) document those earlier experiments. The separate solo player retains its sound and generator.
 
 ## Running locally
 

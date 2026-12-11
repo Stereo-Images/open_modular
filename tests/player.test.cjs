@@ -2161,7 +2161,7 @@ test('reference bell and organ playback keeps legacy voices with wet-only room m
  live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
 });
 
-for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
+for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['climate',47]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
  const score=require(`./fixtures/${name}-score.cjs`)(),live=modularAudioHarness(),offline=modularAudioHarness();
  await live.sandbox.OpenModularAudio.start(42,version);
  for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:e.time+2.5}));}
@@ -2258,18 +2258,18 @@ test('ride wash survives hat chokes but obeys the common kit cut and releases al
 
 test('format-46 damps only the kick body and retains the exact format-45 attack branch',async()=>{
  const attacks=[];
- for(const version of [45,46])for(const duration of [.42,.005]){
+ for(const version of [45,46,47])for(const duration of [.42,.005]){
   const h=modularAudioHarness(),score={format:'open-modular',version,seed:42,tone:121,events:[
    {time:1,seed:81,performer:'d',spectralMotion:{seed:42,clock:0,level:0,target:1},notes:[{kind:'kick',bpm:120,duration,velocity:.58,open:false,choke:.012,pan:0,cutoff:360}]},
    {time:1.1,seed:0,performer:'d',spectralMotion:{seed:42,clock:.1,level:0,target:0},notes:[{kind:'kit-stop',duration:.005}]}
   ]};
   const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
   const body=ctx.nodes.find(n=>n.kind==='oscillator'&&n.frequency.events.some(e=>e[0]==='set'&&e[1]===150));
-  const low=body.connections[0];assert.equal(low.frequency.value,version===46?160:240);assert.equal(low.Q.value,-3.1);
+  const low=body.connections[0];assert.equal(low.frequency.value,version>=46?160:240);assert.equal(low.Q.value,-3.1);
   const attack=ctx.nodes.find(n=>n.kind==='oscillator'&&n.frequency.events.some(e=>e[0]==='set'&&e[1]===800));
   const tone=attack.connections[0],touch=tone.connections[0],amp=touch.connections[0];
   if(duration===.42)attacks.push({frequency:attack.frequency.events,stop:attack.stopTime,cutoff:tone.frequency.value,gain:touch.gain.events,amp:amp.gain.events});
-  if(version===46){
+  if(version>=46){
    const damper=low.connections[0];assert.equal(damper.connections[0],amp);
    const ramps=damper.gain.events.filter(e=>['set','exp','ramp'].includes(e[0]));
    assert.ok(ramps.every((e,i)=>Number.isFinite(e[1])&&(!i||e[2]>ramps[i-1][2])));
@@ -2280,5 +2280,5 @@ test('format-46 damps only the kick body and retains the exact format-45 attack 
   ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
   assert.ok(ctx.nodes.every(n=>n.kind!=='oscillator'||n.disconnected));
  }
- assert.deepEqual(attacks[0],attacks[1]);
+ assert.deepEqual(attacks[0],attacks[1]);assert.deepEqual(attacks[1],attacks[2]);
 });

@@ -254,3 +254,5 @@ Renderer checks cover independent dry gains, unchanged echo gains, compressor re
 
 
 Format 46 changes only the kick renderer. Full-score comparisons verify that every note, drum event, chord return and grid position remains identical to format 45. Tests verify the darker body filter, bounded damping envelope, unchanged transient branch, normal/short-note cancellation, live/offline parity and full-performance worker parity. Native exports compare body energy and attack-to-body contrast, retain silence after mute, and check deterministic WAV output with complete tails. Saved format-45 scores retain their earlier kick.
+
+Format 47 checks exercise three stationary harmonic climates across every integer root setting, sparse sus2 voice limits, audible modal and borrowed tones, ninths in fuller voicings, varied dwell and bass inversions, beat alignment, bounded durations, and opening-figure returns over the current harmony. Live and worker exports agree for all three routes with and without the drummer. Historical formats 44–46 are compared with the prior committed planner; format 47 retains the muted-kick renderer and receives native replay/export coverage.
