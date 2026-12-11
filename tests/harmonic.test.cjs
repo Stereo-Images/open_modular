@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),core=require('../modular-core');
+const fs=require('node:fs'),vm=require('node:vm'),core=require('../modular-core');
 function make(seed=42,length='long',count=4,tone=121,drummer=true,Planner=core.HarmonicEnsemble){
  const e=new Planner({seed,tone,now:0,durationLimit:600});
  for(let i=0;i<count;i++)e.join('p'+i,{seed:[218,220,225,281,283,285,287,289][i],length,now:0});
@@ -101,13 +101,10 @@ test('one bell identity holds through a section; the coda recalls the opening so
  }
 });
 test('historical melodic and structured scores retain their exact arrangements',()=>{
- const hashes={
-  'ScaleLeadOrganEnsemble/short':'c9f2f89251e4a8f50eabc72f4c4849970df8c7409e6b91badb3ff88cd96c2b30',
-  'ScaleLeadOrganEnsemble/long':'3372669847b07ba9589eaf49e096f275f466e4e004ef5f29ef59d3352ee90037',
-  'StructuredEnsemble/short':'f428fa82983241ceea0c5566d24e7797f121eef2e1f69ea37414bf0097c75788',
-  'StructuredEnsemble/long':'cb3ab7d57a70d28025591dabcba7f92823ec02f971b35c70a99f9ff45ebca2e1'};
- for(const [key,expected]of Object.entries(hashes)){const [name,length]=key.split('/');
+ const original=require('./fixtures/core-before-filter-motion.cjs');
+ for(const name of ['ScaleLeadOrganEnsemble','StructuredEnsemble'])for(const length of ['short','long']){
   const s=run(make(42,length,4,121,name==='StructuredEnsemble',core[name]));
-  assert.equal(crypto.createHash('sha256').update(JSON.stringify(s)).digest('hex'),expected);
+  const expected=run(make(42,length,4,121,name==='StructuredEnsemble',original[name]));
+  assert.deepEqual(s,expected);
  }
 });

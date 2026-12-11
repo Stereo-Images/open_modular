@@ -1,5 +1,5 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
-const fs=require('node:fs'),vm=require('node:vm'),crypto=require('node:crypto'),core=require('../modular-core');
+const fs=require('node:fs'),vm=require('node:vm'),core=require('../modular-core');
 function make(seed=42,length='long',count=4,tone=121,limit=600,Planner=core.DubEnsemble){
  const e=new Planner({seed,tone,now:0,durationLimit:limit});
  for(let i=0;i<count;i++)e.join('p'+i,{seed:[218,220,225,281,283,285,287,289][i],length,now:0});
@@ -68,9 +68,15 @@ test('late join, stop, and a sleeping coordinator cannot introduce conflicting t
  for(let i=400;i<3300;i++)sleeper.plan(i/5);core.validateScore(sleeper.snapshot(660));
 });
 test('the prior four-window version retains its exact seeded scores',()=>{
- const expected={short:'0afa6ebba84537f33fe9f6e3445c6b7df07df2a8fc8a3af55272a05a1be9488c',long:'45ef3ac3b2f94015221fa335f95d18a2a9b94aa3d4ef0230c0679885436c03bc'};
- for(const length of ['short','long']){const score=run(make(42,length,4,121,600,core.HarmonicEnsemble));
-  assert.equal(crypto.createHash('sha256').update(JSON.stringify(score)).digest('hex'),expected[length]);}
+ // Freeze the original engine, then compare exactly within the same JS runtime.
+ // Node 22/24 differ in last-bit transcendental results, so cross-runtime hashes
+ // are not a reliable test of whether these historical planners changed.
+ const original=require('./fixtures/core-before-filter-motion.cjs');
+ for(const length of ['short','long'])for(const name of ['HarmonicEnsemble','DubEnsemble']){
+  const score=run(make(42,length,4,121,600,core[name]));
+  const expected=run(make(42,length,4,121,600,original[name]));
+  assert.deepEqual(score,expected);
+ }
 });
 test('format 39 rejects unsafe timbres, extra bass voices, altered clocks and ungroomed clashes',()=>{
  const good=run(make(42,'short'));
