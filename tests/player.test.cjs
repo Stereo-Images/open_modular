@@ -204,6 +204,32 @@ function envelopeScore(envelope) {
     ] }] };
 }
 
+test('format-38 original-Open bell variation uses identical live, replay and export automation', async () => {
+  const core = require('../modular-core');
+  for (const seed of [2, 3, 5, 17]) {
+    const gesture = core.openBellGesture(seed, 7, { style: ['swell', 'warm', 'rounded', 'metal'][seed % 4] });
+    const score = { format: 'open-modular', version: 38, seed: 42, tone: 121, events: [
+      { time: 0, seed, performer: 'a', notes: [{ kind: 'bell', freq: 242, duration: 7,
+        volume: .055 * gesture.level, tension: .12, instability: .04,
+        production: { panStart: -.2, panEnd: -.2 + gesture.drift, brightness: .5,
+          bellProfile: 0, bellSectionSeed: seed, strikeColor: gesture.color, roomSend: .5 },
+        envelope: gesture.envelope, fmEnvelope: gesture.fmEnvelope }] }
+    ] };
+    const live = modularAudioHarness(), replay = modularAudioHarness();
+    await live.sandbox.OpenModularAudio.start(42, 38);
+    assert.ok(live.sandbox.OpenModularAudio.schedule({ ...score.events[0], at: 2.5 }));
+    await replay.sandbox.OpenModularAudio.replay(JSON.parse(JSON.stringify(score)));
+    const pending = replay.sandbox.OpenModularAudio.export(score), offline = replay.contexts[1];
+    assert.deepEqual(voiceControls(live.contexts[0], 2.5), voiceControls(offline));
+    assert.deepEqual(voiceControls(replay.contexts[0], replay.api.state().bus.origin), voiceControls(offline));
+    const planned = core.openBellTimbre(seed, score.events[0].notes[0]);
+    const oscillators = offline.nodes.filter(n => n.kind === 'oscillator' && n.startTime === 0);
+    for (const voice of planned.voices) assert.ok(oscillators.some(n => n.frequency.value === voice.frequency));
+    offline.resolve(audioBuffer([new Float32Array(20), new Float32Array(20)]));
+    await pending; live.sandbox.OpenModularAudio.stop(); replay.sandbox.OpenModularAudio.stop();
+  }
+});
+
 test('modular playback has one audible output and keeps an independent recording stream', async () => {
   const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
   await audio.start(42);
@@ -580,9 +606,9 @@ test('current bells restore intermediate FM depth, filtering, and pitch spread w
   await Promise.all([oldRender, newRender, latestRender]);
 });
 
-test('most current bell strikes retain inharmonic ratios, with occasional rounded harmonic color', async () => {
+test('historical format-10 bells retain inharmonic ratios with occasional rounded harmonic color', async () => {
   const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
-  await audio.start(42);
+  await audio.start(42, 10);
   let harmonic = 0;
   for (let seed = 0; seed < 256; seed++) {
     const ctx = h.contexts[0], offset = ctx.nodes.length;
@@ -740,9 +766,9 @@ test('modular Stop cancels a pending resume; export validates before allocating 
   assert.equal(h.contexts.length, before);
 });
 
-test('modular brightness controls FM depth and filtering; strikes start at their assigned positions', async () => {
+test('historical format-10 brightness controls FM depth and filtering; strikes start at their assigned positions', async () => {
   const h = modularAudioHarness(), audio = h.sandbox.OpenModularAudio;
-  await audio.start(42);
+  await audio.start(42, 10);
   function strike(production) {
     const ctx = h.contexts[0], before = ctx.nodes.length;
     audio.schedule({ at: 2.5, seed: 81, notes: [{ kind: 'bell', freq: 200,

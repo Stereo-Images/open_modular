@@ -73,7 +73,11 @@ test('one Play synchronizes four players through the sparse opening', async ({ c
   expect(new Set(result.upper.map(e=>e.notes[0].production.bellProfile ?? e.notes[0].production.organProfile)).size).toBe(1);
   expect(new Set(result.upper.map(e=>e.notes[0].production.panStart)).size).toBe(1);
   expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(1);
-  for(const e of result.bells)expect(e.notes[0].envelope.attack).toBe(0.005);
+  for(const e of result.bells){const n=e.notes[0];
+    expect(n.envelope.attack).toBeGreaterThanOrEqual(.005);
+    expect(n.envelope.attack).toBeLessThanOrEqual(n.envelope.shape==='chord-swell'?Math.min(3,n.duration*.44):.12);
+    expect(n.production.strikeColor).toBeGreaterThanOrEqual(0);
+  }
   expect(result.first.length).toBeGreaterThan(0); // Sparse opening starts the shared output.
   expect(result.outputs).toBe(1);expect(result.recording).toBe(1);expect(result.sharedMix).toBe(true);
   for(const page of pages.slice(1)) expect(await page.evaluate(()=>modularProbe.contexts.length)).toBe(0);
@@ -256,7 +260,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(37);
+  expect(score.version).toBe(38);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
@@ -674,6 +678,33 @@ test('separate drummer joins without taking a melodic slot, changes level, and l
  await expect.poll(()=>page.evaluate(()=>modularProbe.messages.filter(m=>m.type==='events').flatMap(m=>m.events).filter(e=>e.notes[0].kind==='kit-level').at(-1)?.notes[0].level)).toBe(0);
  expect(await page.evaluate(()=>OpenModularAudio.state().running)).toBe(true);
  await page.locator('#modularStop').click();
+});
+
+test('native varied bells export reproducibly with swelled and metallic attacks and a complete tail',async({page})=>{
+ test.setTimeout(240000);
+ const core=require('../../modular-core');
+ const selections=new Map();
+ for(let seed=0;seed<256&&selections.size<3;seed++){
+  const g=core.openBellGesture(seed,7,{style:['swell','rounded','metal'][seed%3]});
+  const family=g.envelope.shape==='chord-swell'?'swell':g.color>.68?'metal':'rounded';
+  if(!selections.has(family))selections.set(family,{seed,g});
+ }
+ expect(selections.size).toBe(3);
+ const score={format:'open-modular',version:38,seed:42,tone:121,events:[...selections.values()].map(({seed,g},i)=>({
+  time:i*3,seed,performer:'bell',notes:[{kind:'bell',freq:242,duration:7,volume:.055*g.level,tension:.12,instability:.04,
+   production:{panStart:-.2,panEnd:-.2+g.drift,brightness:.5,bellProfile:0,bellSectionSeed:seed,strikeColor:g.color,roomSend:.5},
+   envelope:g.envelope,fmEnvelope:g.fmEnvelope}]}))};
+ await open(page,'varied-bell-export');
+ const load=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'varied.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});await expect(page.locator('#exportScore')).toBeEnabled();};
+ const render=async()=>{const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
+ await load();const a=await render();await page.reload();await load();const b=await render();
+ expect(a.length).toBe(b.length);expect(a.readUInt32LE(24)).toBe(44100);expect(a.readUInt16LE(22)).toBe(2);
+ let peak=0,diff=0;for(let i=44;i<a.length;i+=2){peak=Math.max(peak,Math.abs(a.readInt16LE(i)));diff=Math.max(diff,Math.abs(a.readInt16LE(i)-b.readInt16LE(i)));}
+ const duration=(a.length-44)/(44100*4);expect(duration).toBeGreaterThanOrEqual(15);expect(duration).toBeLessThanOrEqual(38.466);
+ expect(peak).toBeGreaterThan(100);expect(peak).toBeLessThan(32767);expect(diff).toBeLessThanOrEqual(1);
+ let endpoint=0;for(let i=a.length-400;i<a.length;i+=2)endpoint=Math.max(endpoint,Math.abs(a.readInt16LE(i)));
+ expect(endpoint).toBeLessThanOrEqual(4);expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
+ console.log('Varied bell WAV',{duration,peak,diff,endpoint});
 });
 
 test('native drummer level is included in WAV, mutes delay tails, and survives score reload',async({page})=>{

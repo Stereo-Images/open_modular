@@ -365,7 +365,10 @@ test('one Play starts configured windows, one host emits batches, and host loss 
   assert.equal(b.messages.find(n => n.type === 'groupStarted').members.length, 2);
   for (now = 0.2; now < 8; now += 0.2) { a.send({type:'ping'}); b.send({type:'ping'}); tick(); }
   const batch = b.messages.find(n=>n.type==='events').events;
-  assert.equal(new Set(batch.map(e=>e.at)).size,1);
+  const upper=batch.filter(e=>['bell','organ'].includes(e.notes[0].kind));
+  assert.equal(new Set(upper.map(e=>e.at)).size,1);
+  for(const bass of batch.filter(e=>e.notes[0].kind==='bass'))assert.ok(
+    Math.abs(bass.at-upper[0].at)<1e-8||Math.abs(bass.at-upper[0].at-1.2)<1e-8);
   assert.equal(new Set(batch.filter(e=>e.notes[0].kind==='bell').map(e=>e.performer)).size,1);
   assert.equal(new Set(batch.filter(e=>e.notes[0].kind==='organ').map(e=>e.performer)).size,0);
   for (now = 8; now < 110; now += 0.2) { a.send({type:'ping'}); tick(); }

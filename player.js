@@ -2148,6 +2148,7 @@
               planned.filterCutoff = Math.min(6000, planned.filterCutoff * (1 + color * 1.2));
               for (const voice of planned.voices) voice.modIndex *= 0.92 + color * 0.85;
             }
+            if (version >= 38) Object.assign(planned, window.OpenModular.openBellTimbre(event.seed, note));
           }
         }
         return planned;

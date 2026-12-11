@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 37;
+  const VERSION = 38;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -1219,9 +1219,9 @@
   const BLOCK_CHORDS = CHORDS.filter(c => ["Imaj9", "vi9", "IVmaj9", "ii9", "I6/9", "IV6/9", "V9sus4"].includes(c.name));
   const voicingCache = new Map();
   function blockVoicings(tone, chord, count) {
-    const key = `${tone}/${chord.name}/${count}`;
+    const key = `${tone}/${chord.name}/${!!chord.includeRoot}/${count}`;
     if (voicingCache.has(key)) return voicingCache.get(key);
-    const tones = chord.tones.slice(1), choices = [], found = [];
+    const tones = chord.includeRoot ? chord.tones : chord.tones.slice(1), choices = [], found = [];
     for (let semi = -24; semi <= 24; semi++) {
       const freq = tone * 2 ** (semi / 12);
       if (freq >= BELL_FLOOR && freq <= BELL_CEILING && tones.includes(pc(semi))) choices.push(semi);
@@ -1321,15 +1321,18 @@
       const players = Array.from({ length: count }, (_, i) => available[(offset + i) % available.length]);
       // Keep a window in its existing register whenever practical.
       players.sort((a, b) => (a.lastSemi ?? 0) - (b.lastSemi ?? 0) || a.id.localeCompare(b.id));
-      const change = this.blockIndex === 0 || this.chordBlocks >= this.chordQuota;
-      if (change && this.blockIndex) {
-        const options = BLOCK_CHORDS.filter(c => c !== this.chord && blockVoicings(this.tone, c, count).length);
-        this.chord = choose(options.map(c => ({ value: c, weight:
-          (1 + c.tones.filter(n => this.chord.tones.includes(n)).length) *
-          (this.history.at(-2) === c.name ? 1.5 : 1) })), this.harmonyRng);
-        this.harmonySerial++;
+      let change = this.blockIndex === 0 || this.chordBlocks >= this.chordQuota;
+      if (this.prepareHarmony) change = this.prepareHarmony(at, count);
+      else {
+        if (change && this.blockIndex) {
+          const options = BLOCK_CHORDS.filter(c => c !== this.chord && blockVoicings(this.tone, c, count).length);
+          this.chord = choose(options.map(c => ({ value: c, weight:
+            (1 + c.tones.filter(n => this.chord.tones.includes(n)).length) *
+            (this.history.at(-2) === c.name ? 1.5 : 1) })), this.harmonyRng);
+          this.harmonySerial++;
+        }
+        if (change) { this.history.push(this.chord.name); this.history = this.history.slice(-8); this.chordBlocks = 0; this.chordQuota = 2 + (this.harmonyRng() < 0.3 ? 1 : 0); }
       }
-      if (change) { this.history.push(this.chord.name); this.history = this.history.slice(-8); this.chordBlocks = 0; this.chordQuota = 2 + (this.harmonyRng() < 0.3 ? 1 : 0); }
       // New harmonies usually have time to register; brief 1–2 second blocks
       // are passing revoicings. Both retain a clear collective attack.
       const durations = change ? [[3, 1], [4, 3], [5, 4], [6, 3], [7, 2]] : [[1, 1], [2, 2], [3, 3], [4, 3], [5, 2], [6, 1], [7, 1]];
@@ -1459,12 +1462,12 @@
   // restored harmony, block clock, window rotation, or individual sound seeds.
   const melodyVoicingCache = new Map();
   function melodyVoicings(tone, chord, count, lead) {
-    const key = `${tone}/${chord.name}/${count}/${lead}`;
+    const key = `${tone}/${chord.name}/${!!chord.includeRoot}/${count}/${lead}`;
     if (melodyVoicingCache.has(key)) return melodyVoicingCache.get(key);
     const choices = [], found = [];
     for (let semi = -24; semi <= lead - 3; semi++) {
       const freq = tone * 2 ** (semi / 12);
-      if (freq >= BELL_FLOOR && chord.tones.slice(1).includes(pc(semi)) && pc(semi) !== pc(lead)) choices.push(semi);
+      if (freq >= BELL_FLOOR && (chord.includeRoot ? chord.tones : chord.tones.slice(1)).includes(pc(semi)) && pc(semi) !== pc(lead)) choices.push(semi);
     }
     function visit(notes, from) {
       if (notes.length === count) { found.push(notes); return; }
@@ -1498,7 +1501,8 @@
     }
     exportRecipe() { return { ...super.exportRecipe(), planner: "scale-lead-organ" }; }
     makeBlock(at) {
-      const events = super.makeBlock(at);
+      let events = super.makeBlock(at);
+      if (this.prepareMelody) events = this.prepareMelody(at, events);
       const leadEvent = events.find(e => e.notes[0].kind === "bell");
       if (!leadEvent) return events;
       const organs = events.filter(e => e.notes[0].kind === "organ")
@@ -1511,7 +1515,9 @@
       const options = this.melodyScale.filter(semi =>
         !(semi === last && this.repeatCount >= 4) && melodyVoicings(this.tone, this.chord, organs.length, semi).length);
       if (!options.some(n => Math.sign(n - last) === this.melodyDirection)) this.melodyDirection *= -1;
-      const lastIndex = this.melodyScale.indexOf(last);
+      let lastIndex = this.melodyScale.indexOf(last);
+      if (lastIndex < 0 && last !== undefined) lastIndex = this.melodyScale.reduce((best, n, i, a) =>
+        Math.abs(n - last) < Math.abs(a[best] - last) ? i : best, 0);
       const anchor = last ?? Math.round(12 * Math.log2(leadEvent.notes[0].freq / this.tone));
       const resolving = last !== undefined && !this.chord.tones.includes(pc(last));
       const cadence = this.phraseRemaining === 1 || resolving;
@@ -2111,7 +2117,8 @@
       const upper=events.filter(e=>['bell','organ'].includes(e.notes[0].kind)).map(e=>pc(Math.round(12*Math.log2(e.notes[0].freq/this.tone))));
       if(bass&&bass.motion==='chord'&&bass.notes[0].duration>=4&&this.pivotRng()<.55){
         const old=pc(Math.round(12*Math.log2(bass.notes[0].freq/this.tone)));
-        const choices=[{root:5,tones:[5,9,0,4,7],name:'IVmaj9'},{root:9,tones:[9,0,4,7],name:'vi7'}].filter(p=>p.root!==old&&upper.every(n=>p.tones.includes(n)&&![1,6].includes(pc(n-p.root))));
+        const pivots=this.bassPivotOptions?this.bassPivotOptions():[{root:5,tones:[5,9,0,4,7],name:'IVmaj9'},{root:9,tones:[9,0,4,7],name:'vi7'}];
+        const choices=pivots.filter(p=>p.root!==old&&upper.every(n=>p.tones.includes(n)&&![1,6].includes(pc(n-p.root))));
         if(choices.length){const pivot=choices[Math.floor(this.pivotRng()*choices.length)],note=bass.notes[0],delay=1.2;
           let semi=pivot.root-24;while(this.tone*2**(semi/12)<BASS_FLOOR)semi+=12;
           note.freq=this.tone*2**(semi/12);note.duration-=delay;note.envelope=blockEnvelope(bass.seed,note.duration,false,true);bass.at+=delay;bass.harmony=pivot.name;bass.motion='common-tone-pivot';
@@ -2705,6 +2712,213 @@
     snapshot(now){return {...super.snapshot(now),version:37};}
   }
 
+  // Format 38 keeps the established form and drummer, but gives each duration
+  // its own tonal journey. Only this planner opts into the hooks above; saved
+  // format-37 arrangements continue to use their original random streams.
+  const HARMONIC_PATHS = {
+    short: [
+      ['Imaj9', 'vi7', 'IVmaj9', 'ii9', 'I6/9'],
+      ['I6/9', 'IV6/9', 'ii7', 'vi9', 'Imaj9'],
+      ['Imaj7', 'ii9', 'IVmaj9', 'V9sus4', 'I6/9']
+    ],
+    long: [
+      ['vi9', 'IVmaj9', 'ii7', 'Imaj9', 'iii7', 'IV6/9'],
+      ['vi7', 'ii9', 'IVmaj7', 'I6/9', 'iii7', 'vi9'],
+      ['vi9', 'Imaj9', 'IV6/9', 'ii7', 'V9sus4', 'Imaj7']
+    ]
+  };
+  const JOURNEY_CHORDS = [...CHORDS, { name: 'iii7', tones: [4, 7, 11, 2] }];
+  function journeyChord(name, center) {
+    const source = JOURNEY_CHORDS.find(c => c.name === name);
+    return { name: center ? `${name} [+${center}]` : name, family: name, includeRoot: true,
+      tones: source.tones.map(n => pc(n + center)) };
+  }
+
+  // Borrow Open's breadth of FM colors, but hold a carrier bank and spectrum
+  // for a whole section. Only touch and very slight detuning vary per strike.
+  function openBellTimbre(seed, note) {
+    const rng = random(note.production.bellSectionSeed ^ 0x4F50454E);
+    const touch = random(seed ^ 0x544F5548), color = note.production.strikeColor;
+    const count = 2 + Math.floor(rng() * 2), warm = color < .3;
+    const ratio = warm ? (rng() < .7 ? 2 : 3) + (rng() - .5) * .04 : 1.5 + rng() * 2.5;
+    const spread = .3 + rng() * 1.5;
+    const voices = Array.from({ length: count }, () => ({
+      amp: .15 + rng() * .85, modRatio: ratio,
+      modIndex: warm ? .7 + rng() * .8 : color < .68 ? 1 + rng() * 1.8 : 1.6 + rng() * 2.3,
+      frequency: note.freq + (rng() - .5) * 2 * spread
+    }));
+    const totalAmp = voices.reduce((sum, v) => sum + v.amp, 0);
+    const prominent = voices.filter(v => v.amp / totalAmp >= .1);
+    const trigger = prominent.find(v => {
+      const gap = Math.abs(note.freq * v.modRatio - 2 * v.frequency);
+      return v.amp / totalAmp >= .2 && v.modIndex / v.modRatio >= 1.2 && gap >= 12 && gap <= 45;
+    });
+    if (trigger) {
+      const low = Math.max(...prominent.map(v => 2 * v.frequency - 6));
+      const high = Math.min(...prominent.map(v => 2 * v.frequency + 6));
+      if (low <= high) {
+        const side = note.freq * trigger.modRatio < 2 * trigger.frequency ? -1 : 1;
+        const refined = clamp(note.freq * (2 + side * Math.min(.02, 4 / note.freq)), low, high) / note.freq;
+        for (const v of voices) { v.modIndex = Math.min(v.modIndex / v.modRatio, 1.2) * refined; v.modRatio = refined; }
+      }
+    }
+    for (const v of voices) { v.modIndex *= .98 + touch() * .04; v.frequency += (touch() - .5) * .16; }
+    const cutoff = warm ? 2.4 + rng() * 1.4 : color < .68 ? 3 + rng() * 2.2 : 4.5 + rng() * 3;
+    return { voices, totalAmp, filterCutoff: Math.min(6000, note.freq * cutoff) };
+  }
+
+  function openBellGesture(sectionSeed, duration, { style = 'rounded', exposed = false }, seed = sectionSeed) {
+    const rng = random(sectionSeed ^ 0x47455354), touch = random(seed ^ 0x544F5543);
+    const swell = !exposed && duration >= 4 && style === 'swell';
+    const warm = ['warm', 'swell'].includes(style);
+    const color = warm ? .08 + rng() * .2 : style === 'metal' ? .76 + rng() * .2 : .38 + rng() * .24;
+    // Draw the section's envelope before applying duration bounds or touch,
+    // so a short note never changes the next note's timbral identity.
+    const rise = rng(), body = .32 + rng() * (warm ? .32 : .22), releaseBase = .3 + rng() * .35;
+    const attack = swell ? Math.min(1 + rise * 2, duration * .44)
+      : exposed || style === 'metal' ? .005 + rise * .007 : warm ? .06 + rise * .06 : .012 + rise * .043;
+    const release = Math.min(duration * .23, releaseBase + (touch() - .5) * .04);
+    const envelope = { shape: swell ? 'chord-swell' : 'chord-strike', attack,
+      decay: duration - attack, body: body * (.97 + touch() * .06), release };
+    // The FM gesture belongs to the section too: a quick spectral decay,
+    // a slow bloom or one returning crest, scaled to each note's duration.
+    const motion = rng(), bloom = style === 'swell', breathe = !bloom && style !== 'metal' && motion < .5;
+    const times = bloom ? [0, .2 + rng() * .12, .68 + rng() * .12, 1]
+      : [0, .04 + rng() * .08, .22 + rng() * .18, 1];
+    const levels = bloom ? [.08 + rng() * .12, .7 + rng() * .5, .25 + rng() * .5, .01 + rng() * .04]
+      : breathe ? [1, .18 + rng() * .18, .55 + rng() * .4, .01 + rng() * .03]
+      : [.85 + rng() * .45, .12 + rng() * .2, .008 + rng() * .025, .003 + rng() * .007];
+    return { color, envelope, fmEnvelope: times.map((t, i) => ({ time: t * duration, level: levels[i] })),
+      level: (.9 + rng() * .1) * (.94 + touch() * .12) * (color > .68 ? .9 : 1),
+      drift: (rng() - .5) * .24 + (touch() - .5) * .03 };
+  }
+
+  class HarmonicEnsemble extends StructuredEnsemble {
+    constructor(options) {
+      super(options);
+      this.keyCenter = 0; this.harmonicLog = []; this.chapter = null; this.harmonyHoldUntil = 0;
+      this.scalePcs = [...SCALE]; this.bridgeScale = null;
+    }
+    ensureForm() {
+      super.ensureForm();
+      if (this.journeyReady) return;
+      this.journeyReady = true;
+      const salt = this.form.short ? 0x53484F54 : 0x4C4F4E47;
+      this.harmonyRng = random(this.seed ^ salt ^ 0x4841524D);
+      this.melodyRng = random(this.seed ^ salt ^ 0x4D454C4F);
+      this.timingRng = random(this.seed ^ salt ^ 0x54494D45);
+      this.accompanimentRng = random(this.seed ^ salt ^ 0x564F4943);
+      this.journeyRng = random(this.seed ^ salt ^ 0x4A4F5552);
+      this.journeyDirection = this.journeyRng() < .5 ? 5 : 7;
+    }
+    chapterAt(at) {
+      const section = this.sectionAt(at), progress = (at - section.start) / (section.end - section.start);
+      const d = this.journeyDirection, other = d === 5 ? 7 : 5;
+      let center = 0, part = 0;
+      if (this.form.short) {
+        if (section.index === 1) { part = progress >= .4 ? 1 : 0; center = part ? d : 0; }
+        if (section.index === 2) center = d;
+      } else {
+        if (section.index === 1) { part = progress >= .5 ? 1 : 0; center = part ? pc(d * 2) : d; }
+        if (section.index === 2) center = d;
+        if (section.index === 3) { part = progress >= .5 ? 1 : 0; center = part ? other : 0; }
+      }
+      return { key: `${section.index}:${part}`, center,
+        minor: section.index === 2 || !this.form.short && [0, 4].includes(section.index) };
+    }
+    prepareHarmony(at, count) {
+      const chapter = this.chapterAt(at), fresh = this.chapter?.key !== chapter.key;
+      if (!fresh && blockVoicings(this.tone, this.chord, count).length &&
+          (this.chordBlocks < this.chordQuota || at < this.harmonyHoldUntil)) return false;
+      const previous = this.chord, oldScale = this.scalePcs;
+      if (fresh) {
+        this.chapter = chapter;
+        const paths = HARMONIC_PATHS[this.form.short ? 'short' : 'long'];
+        this.chordPath = paths[Math.floor(this.journeyRng() * paths.length)];
+        this.pathIndex = this.chordPath.findIndex(n => chapter.minor ? n.startsWith('vi') : n.startsWith('I'));
+        if (this.pathIndex < 0) this.pathIndex = 0;
+      }
+      this.scalePcs = SCALE.map(n => pc(n + chapter.center));
+      const movingKey = chapter.center !== this.keyCenter;
+      this.bridgeScale = movingKey ? this.scalePcs.filter(n => oldScale.includes(n)) : null;
+      let chosen;
+      if (movingKey) {
+        const last = pc(this.melodyHistory.at(-1) ?? 0);
+        const names = ['Imaj9', 'IVmaj9', 'ii9', 'vi9', 'I6/9', 'IV6/9', 'ii7', 'vi7', 'iii7', 'V9sus4'];
+        const options = names.map(n => journeyChord(n, chapter.center)).filter(c =>
+          c.tones.every(n => this.bridgeScale.includes(n)) && blockVoicings(this.tone, c, count).length);
+        chosen = choose(options.map(c => ({ value: c, weight:
+          (1 + c.tones.filter(n => previous.tones.includes(n)).length) * (c.tones.includes(last) ? 4 : 1) })), this.journeyRng);
+      } else {
+        for (let i = 0; i < this.chordPath.length; i++) {
+          const candidate = journeyChord(this.chordPath[this.pathIndex++ % this.chordPath.length], chapter.center);
+          if ((!this.blockIndex || candidate.name !== previous.name) && blockVoicings(this.tone, candidate, count).length) { chosen = candidate; break; }
+        }
+      }
+      if (!chosen) throw Error('No common-tone harmony fits this ensemble.');
+      this.chord = chosen; this.keyCenter = chapter.center; this.chordBlocks = 0;
+      this.chordQuota = this.form.short ? 2 + Math.floor(this.journeyRng() * 2) : 3 + Math.floor(this.journeyRng() * 3);
+      this.harmonyHoldUntil = movingKey ? at + 12 + this.journeyRng() * 6 : at;
+      if (this.blockIndex) this.harmonySerial++;
+      this.history.push(chosen.name); this.history = this.history.slice(-8);
+      this.harmonicLog.push({ at, center: this.keyCenter, harmony: chosen.name,
+        tones: [...chosen.tones], bridge: movingKey, previousScale: [...oldScale] });
+      return true;
+    }
+    prepareMelody(at, events) {
+      const section = this.sectionAt(at), thin = [2, 4, 6].includes(section.index);
+      const limit = thin ? (section.index === 6 && this.recalled.has(section.key) ? 0 : 1)
+        : section.index === 0 ? (at < (section.start + section.end) / 2 ? 0 : 2) : 3;
+      let supporters = 0;
+      events = events.filter(e => e.notes[0].kind !== 'organ' || supporters++ < limit);
+      const sparse = limit <= 1;
+      let floor = sparse ? (this.form.short ? 165 : 110) : 220;
+      let ceiling = sparse && !this.form.short && section.index !== 6 ? 330 : BELL_CEILING;
+      if (section.index === 2 && this.formLog.at(-1)?.index !== 2) { floor = 300; ceiling = BELL_CEILING; }
+      const pcs = this.bridgeScale ?? this.scalePcs;
+      this.melodyScale = [];
+      for (let n = -24; n <= 24; n++) {
+        const f = this.tone * 2 ** (n / 12);
+        if (f >= floor && f <= ceiling && pcs.includes(pc(n))) this.melodyScale.push(n);
+      }
+      return events;
+    }
+    bassPivotOptions() {
+      // A bridge holds its entire common-tone chord while old room tails decay.
+      if (this.bridgeScale) return [];
+      return ['IVmaj9', 'vi7'].map(name => { const c = journeyChord(name, this.keyCenter);
+        return { ...c, root: c.tones[0] }; });
+    }
+    sectionBell(section) {
+      // The coda remembers the opening instrument as well as its pitches.
+      const index = section.index === 6 ? 0 : section.index;
+      const salt = this.form.short ? 0x53424C4C : 0x4C424C4C;
+      const seed = Math.floor(random(this.seed ^ salt ^ Math.imul(index + 1, 0x53454354))() * 4294967296);
+      const styles = this.form.short ? { 0: 'rounded', 1: 'warm', 2: 'metal' }
+        : { 0: 'swell', 1: 'rounded', 2: 'metal', 3: 'metal', 4: 'swell', 5: 'rounded' };
+      return { seed, style: styles[index] };
+    }
+    makeBlock(at) {
+      const events = super.makeBlock(at), section = this.sectionAt(at);
+      const bell = events.find(e => e.notes[0].kind === 'bell');
+      if (bell) {
+        const n = bell.notes[0], identity = this.sectionBell(section);
+        const gesture = openBellGesture(identity.seed, n.duration, {
+          style: identity.style,
+          exposed: section.index === 2 && this.formLog.at(-1).actualStart === at
+        }, bell.seed);
+        n.envelope = gesture.envelope; n.fmEnvelope = gesture.fmEnvelope; n.volume *= gesture.level;
+        n.production.strikeColor = gesture.color;
+        n.production.bellSectionSeed = identity.seed;
+        n.production.brightness = .3 + gesture.color * .45;
+        n.production.panEnd = clamp(n.production.panStart + gesture.drift, -.6, .6);
+      }
+      return events;
+    }
+    exportRecipe() { return { ...super.exportRecipe(), planner: 'harmonic-ensemble' }; }
+    snapshot(now) { return { ...super.snapshot(now), version: 38 }; }
+  }
+
   class GranularLeadOrganEnsemble extends ScaleLeadOrganEnsemble {
     constructor(options) {
       super(options);
@@ -2772,7 +2986,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -2848,6 +3062,11 @@
             if (input.version < 25 || n.kind !== "bell" || !number(p.strikeColor, 0, 1)) fail();
             clean.production.strikeColor = p.strikeColor;
           }
+          if (input.version >= 38 && n.kind === "bell" && p.strikeColor === undefined) fail();
+          if (input.version >= 38 && n.kind === "bell") {
+            if (!seed(p.bellSectionSeed)) fail();
+            clean.production.bellSectionSeed = p.bellSectionSeed;
+          }
           if (input.version >= 16 && p.clearBell !== undefined) {
             if (n.kind !== "bell" || typeof p.clearBell !== "boolean") fail();
             clean.production.clearBell = p.clearBell;
@@ -2876,7 +3095,7 @@
           } else {
             if (n.kind === "bass" ? p.shape !== "bass-block" || (input.version === 27 ? !number(p.attack,.025,.3) : p.attack !== 0.025) :
                 !["chord-strike", "chord-swell"].includes(p.shape) ||
-                (p.shape === "chord-strike" ? p.attack !== 0.005 : n.duration < 4 || !number(p.attack, 1, n.duration * 0.48))) fail();
+                (p.shape === "chord-strike" ? (input.version >= 38 ? !number(p.attack, .005, .12) : p.attack !== 0.005) : n.duration < 4 || !number(p.attack, 1, n.duration * 0.48))) fail();
             if (!number(p.body, 0.3, 0.7) || !number(p.release, 0.1, 0.8) ||
                 p.attack + p.release >= n.duration || !number(p.decay, 0.5, input.version === 27 || input.version >= 25 && n.kind === "bass" ? 40 : 7) || Math.abs(p.attack + p.decay - n.duration) > 1e-9) fail();
             clean.envelope = { shape: p.shape, attack: p.attack, decay: p.decay, body: p.body, release: p.release };
@@ -2886,7 +3105,7 @@
             let previousTime = -1;
             clean.fmEnvelope = n.fmEnvelope.map((point, index) => {
               if (!point || !number(point.time, 0, n.duration) || point.time <= previousTime ||
-                  index === 0 && point.time !== 0 || index === 3 && point.time !== n.duration || !number(point.level, 0.05, 3)) fail();
+                  index === 0 && point.time !== 0 || index === 3 && point.time !== n.duration || !number(point.level, input.version >= 38 ? .002 : .05, 3)) fail();
               previousTime = point.time;
               return { time: point.time, level: point.level };
             });
@@ -2925,7 +3144,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, HarmonicEnsemble, openBellTimbre, openBellGesture, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

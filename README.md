@@ -6,7 +6,7 @@
 
 **[Open the player](https://stereo-images.github.io/open_modular/)**
 
-One lead bell plays short scale phrases above individually processed organ voices and bass. The original four-window harmonic arrangement can be joined by an optional drummer window with intermittent synthesized 808-style kick, closed hi-hat, and open hi-hat. Each drum passage holds one seed-selected tempo. The kick moves between a clear quarter-note pulse and wider half-time spacing while hats respond to the harmony with ghost notes, displaced accents, and short flurries. Long gaps leave the bell-and-organ ensemble exposed.
+One lead bell plays short scale phrases above individually processed organ voices and bass. The consonant four-window arrangement moves through related tonal areas and can be joined by an optional drummer window with intermittent synthesized 808-style kick, closed hi-hat, and open hi-hat. Each drum passage holds one seed-selected tempo. The kick keeps a clear quarter-note pulse with occasional omitted downbeats, while hats respond to the harmony with ghost notes and displaced accents. Rare snare punctuation falls mostly offbeat. Long gaps leave the bell-and-organ ensemble exposed.
 
 Open Modular develops separately from [Open](https://github.com/Stereo-Images/open). The two-track *Open* release was made with the original player. Its music and source repository are unchanged by this experiment.
 
@@ -30,13 +30,15 @@ Use the same desktop browser, browser profile, and website for all windows. The 
 
 ## Chords and texture
 
-The approved four-window harmonic palette and per-strike synthesis remain the foundation. Format 37 adds planned thinning and remembered figures to the note arrangement. Selected bass entries arrive 1.2 seconds later on contrasting IVmaj9 or vi7 roots, only when every held upper note fits the new chord without a minor-ninth or tritone clash. The single bell keeps its **5 ms attack**, evolving FM envelope, short scale runs, and a hard limit of **four consecutive strikes on the same pitch**. Its dry notes do not overlap; their room tails may linger.
+Format 38 gives Short and Long different harmonic journeys and restores broader bell colors from the original Open, organized by section. Short moves between home and one neighboring key, then returns; Long visits four tonal centers along the circle of fifths, with more time to develop each one. Major sevenths/ninths, minor sevenths/ninths, sixth/ninths and suspended ninths remain the vocabulary. Common-tone bridge chords connect keys and hold for 12–18 seconds before the next change, subject to section boundaries. Short and Long have separate seeded harmony, melody, timing and voicing streams, so selecting Long no longer stretches the same harmonic sequence.
 
-The palette includes major/minor ninths, sixth/ninth chords, and suspended ninths. Each supporting organ note has an independent oscillator bank, envelope, stereo position, high-pass filter, slow flange, partially wet filter movement, and airy reverb send. Attacks vary between **220–400 ms**, followed by the original hold and **450 ms** release. Organ levels stay beneath the bell.
+Selected bass entries still arrive 1.2 seconds late on compatible IVmaj9 or vi7 roots, now relative to the current key. Key bridges hold their support while old room tails decay. Short scale runs and the limit of **four consecutive strikes on the same pitch** remain. Each section holds its own bell color and envelope character; clear strikes, rounded attacks and slow swells change at section boundaries; dry bell notes do not overlap, while their room tails may linger. See [harmonic and bell parameters](docs/harmonic-variation.md) for exact routes and ranges.
+
+The palette includes major/minor ninths, sixth/ninth chords, and suspended ninths. Each supporting organ note has an independent oscillator bank, envelope, stereo position, high-pass filter, slow flange, partially wet filter movement, and airy reverb send. Attacks vary between **180–400 ms**, followed by the original hold and **450 ms** release. Organ levels stay beneath the bell.
 
 ## Form and drummer
 
-All new seeds use **format 37**, including Short and Long. Long uses seven sections; Short uses a simpler four-part form. Boundaries vary by ±1 percentage point with the seed and take effect at nearby bell/bass cues, rather than interrupting a phrase arbitrarily.
+All new seeds use **format 38**, including Short and Long. Long uses seven sections; Short uses a simpler four-part form. Boundaries vary by ±1 percentage point with the seed and take effect at nearby bell/bass cues, rather than interrupting a phrase arbitrarily.
 
 | Long section | Approximate share | At ten minutes |
 | --- | --- | --- |
@@ -52,7 +54,7 @@ All new seeds use **format 37**, including Short and Long. Long uses seven secti
 
 The form uses the longest initial melodic player's target. Short players share the ensemble seed's 180–240 second duration; the number of windows does not bias that choice toward four minutes. Adding/removing the drummer does not restart the form. The pitched sections also work without a drummer.
 
-The opening captures four bell pitches (two in Short) with their supporting voicings. Long recollection, groove return, and coda recall that figure; Short recalls it in its coda using fresh per-strike synthesis. Compatible contrasting IVmaj9, vi9, Imaj9, or ii9 roots may support the remembered upper notes; if none fits, the original support remains. Open space and recollection retain at most one organ voice and omit new bass entries. The coda sheds the remaining organ after its recall, leaving the bell and existing room tails. Short reserves its final sixth (about 30–40 seconds) for the two-note recall and thinning accompaniment.
+The opening captures four bell pitches (two in Short) with their supporting voicings. Long recollection, groove return, and coda recall that figure; Short recalls it in its coda with the opening bell color returning in the coda and small touch variations on each strike. Compatible contrasting IVmaj9, vi9, Imaj9, or ii9 roots may support the remembered upper notes; if none fits, the original support remains. Open space and recollection retain at most one organ voice and omit new bass entries. The coda sheds the remaining organ after its recall, leaving the bell and existing room tails. Short reserves its final sixth (about 30–40 seconds) for the two-note recall and thinning accompaniment.
 
 Each seed creates a **four-bar hat motif**. Its defining offbeat accents recur every four bars and return in the later drum passages. Every eight bars, one optional ghost-note edit responds to harmonic color: 35% probability over settled harmony, 70% over other colors. The main passage adds one ghost upbeat after 30% of its span, then raises hat accent gain from 2.5× to 2.9× after 65%. These are separate changes; the kick is not boosted.
 
@@ -76,9 +78,9 @@ All synthesis is native Web Audio. Historical scores and recipes retain their or
 
 The organ avoids doubled upper pitch classes and semitone clusters and stays beneath the moving melody. Quiet supporting voices may form whole-tone seconds. Reverberation can overlap a new harmony, and FM overtones can produce beating and tension.
 
-Each window keeps its own seeded identity and stereo position, with gentle drift. Its bell retains an overtone ratio, filter range relative to pitch, and partial balance. **FM curves and depth, envelope body and release, level, carrier detuning, and stereo movement vary between strikes**; attack remains fixed at 5 ms. The bell’s four-point FM envelope also moves within the held note. When supporting the lead, that window has a subtly individualized organ registration and independent seeded effects. Separate seeded streams govern harmony, melodic motion, percussion, and individual sound parameters.
+Each window keeps its own seeded identity and stereo position. Each section chooses **one bell identity**: two or three weighted FM voices, overtone ratios, filter character, envelope shape and FM curve remain consistent throughout that section. Bigger color changes happen at section boundaries, and the coda returns to the opening instrument. Between strikes, only small touch variations remain: FM depth ±2%, body ±3%, level ±6%, release ±20 ms, detuning ±0.08 Hz and stereo drift ±0.015. Warm near-harmonic bells contrast with rounded and clearer metallic sections. The metallic family receives a 0.9 level trim. When supporting the lead, that window has a subtly individualized organ registration and independent seeded effects. Separate seeded streams govern harmony, melodic motion, percussion, and individual sound parameters.
 
-The melodic bell stays within **220–415.30 Hz**, leaving room for the organ below it. Organ notes stay above **110 Hz** and at least three semitones below the bell. Bass stays centered and can reach approximately **E1 (41.2 Hz)**. Existing room tails are never cut or reset.
+The melodic bell uses **220–415.30 Hz** over the full organ voicing. Sparse passages open the range down to **165 Hz in Short** and **110 Hz in Long**, drawing on the original Open register. Organ notes stay above **110 Hz** and at least three semitones below the bell. Bass stays centered and can reach approximately **E1 (41.2 Hz)**. Existing room tails are never cut or reset.
 
 The frequency-shaped room retains maximum tail lengths of **25 seconds in the low band**, **18 seconds in the body**, and **8 seconds in the highs**. Restrained sends limit accumulation while preserving the tails themselves. Live playback and exported audio use the same synthesis, panning, envelopes, filtering, and room.
 
@@ -94,7 +96,7 @@ Keep the **JSON** to reproduce a performance. An ensemble seed alone does not de
 
 Full exports produce 16-bit stereo WAV at 44.1 kHz. Long exports cap entries at about 29½ minutes, then retain the full final room tail. Short exports use the same seeded 3–4 minute target as live playback. Historical saved scores remain replayable, including captures originally made with Infinite. Rendering finishes the complete room before removing only final padding below −80 dBFS, retaining two seconds beyond the last above-threshold sample and at least two seconds beyond the dry notes. Interior gaps are never trimmed. Format-25 and newer exports schedule in small batches when the browser supports offline suspension, disconnecting finished voices while keeping one continuous room and modulation clock. Browsers without that API schedule the complete score upfront. The complete audio buffer is still required, so long exports need substantial memory.
 
-New performances use **score format 32**; the project remains **v0.1.0**. Saved formats 1–18, 22, 23, 24, 25, 26, 27, 28, 29, 30, and 31 retain their recorded pitches, timing, envelopes, and rendering behavior, including granular passages in saved format-24 scores. Historical chord-block, initial bell-and-organ, format-23 melodic, format-25 phrase, granular, and handoff recipes retain their planners; the latter is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
+New performances use **score format 38**; the project remains **v0.1.0**. Saved formats 1–18 and 22–37 retain their recorded pitches, timing, envelopes, and rendering behavior, including granular passages in saved format-24 scores. Historical chord-block, initial bell-and-organ, format-23 melodic, format-25 phrase, granular, and handoff recipes retain their planners; the latter is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
 
 ## Running locally
 
@@ -129,6 +131,6 @@ Format 32 brings the kick forward, adds bounded stereo feedback delay to the hat
 
 ### Separate drummer and exports
 
-New performances use score format 37. The optional drummer follows the structured passages described above, with seeded 110–130 BPM clocks fixed within each passage. Its level is smoothed over 20 ms after the drum compressor, including the hi-hat delay returns. 100% preserves the previous mix; it adds no extra boost. The common audio host still renders every part to keep the ensemble synchronized.
+New performances use score format 38. The optional drummer follows the structured passages described above, with seeded 110–130 BPM clocks fixed within each passage. Its level is smoothed over 20 ms after the drum compressor, including the hi-hat delay returns. 100% preserves the previous mix; it adds no extra boost. The common audio host still renders every part to keep the ensemble synchronized.
 
 Saved ensemble scores retain drummer participation and level changes as heard. Full-performance WAV generation creates a complete arrangement for the participating group at its current drummer level (or the last group when stopped). Without a drummer, new exports contain only the pitched ensemble. Historical scores retain their original embedded kit.
