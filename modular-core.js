@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 35;
+  const VERSION = 36;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -2467,6 +2467,57 @@
     }
     return grains.sort((a, b) => a.time - b.time);
   }
+  // The optional drummer owns no pitched voice and follows the shared conductor.
+  class DrummerEnsemble extends FasterKitEnsemble {
+    constructor(options){super(options);this.drummer=null;this.kitControls=[];this.kitLevelHistory=[];}
+    hasParticipant(id){return this.members.has(id)||this.drummer?.id===id;}
+    controlKit(id,level,now){
+      this.kitControls.push({id:++this.kitSequence,at:now+.3,seed:0,performer:id,
+        notes:[{kind:'kit-level',duration:.02,level}]});
+      this.kitLevelHistory.push(this.kitControls.at(-1));
+    }
+    join(id,options){
+      if(options.role!=='drummer')return super.join(id,options);
+      if(this.drummer&&this.drummer.id!==id)throw Error('This ensemble already has a drummer.');
+      if(this.drummer)return;
+      const level=options.level??1;
+      if(!Number.isFinite(level)||level<0||level>1)throw Error('Choose a drum level from 0 to 100%.');
+      this.drummer={id,role:'Drummer',length:options.length,seed:options.seed,level};
+      this.controlKit(id,level,options.now);
+    }
+    setDrummerLevel(id,level,now){
+      if(this.drummer?.id!==id)return;
+      if(!Number.isFinite(level)||level<0||level>1)throw Error('Choose a drum level from 0 to 100%.');
+      this.drummer.level=level;this.controlKit(id,level,now);
+    }
+    leave(id,now){
+      if(this.drummer?.id!==id)return super.leave(id,now);
+      this.controlKit(id,0,now);this.drummer=null;this.drumWindow=null;this.kitPending=[];
+      this.drumReadyAt=now+2;
+    }
+    planDrumBar(window){return super.planDrumBar(window,this.drummer.id);}
+    plan(now){
+      const result=this.drummer?super.plan(now):this.planHarmony(now);
+      const controls=this.kitControls.filter(e=>e.at<=now+1.5);
+      this.kitControls=this.kitControls.filter(e=>e.at>now+1.5);
+      result.events.push(...controls);this.events.push(...controls);
+      result.events.sort((a,b)=>a.at-b.at||a.id-b.id);this.events.sort((a,b)=>a.at-b.at||a.id-b.id);
+      return result;
+    }
+    exportRecipe(){return {...super.exportRecipe(),planner:'separate-drummer',
+      players:[...this.members.values()].map(m=>({id:m.id,seed:m.seed,length:m.length})),
+      drummer:this.drummer?{...this.drummer,role:'drummer'}:null};}
+    state(){const state=super.state();return {...state,members:[...state.members,...(this.drummer?[{...this.drummer,
+      playing:Boolean(this.drumWindow),bpm:this.drumWindow?.bpm??null}]:[])]};}
+    snapshot(now){
+      const score={...super.snapshot(now),version:36};
+      const first=this.events.find(e=>e.at<=now&&e.at>=now-SCORE_SECONDS);
+      const carried=first&&this.kitLevelHistory.findLast(e=>e.at<first.at);
+      if(carried)score.events.unshift({...carried,time:0,at:undefined});
+      return score;
+    }
+  }
+
   class GranularLeadOrganEnsemble extends ScaleLeadOrganEnsemble {
     constructor(options) {
       super(options);
@@ -2534,7 +2585,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -2550,6 +2601,7 @@
       if (attacks.length >= (input.version >= 31 ? 360 : input.version >= 18 ? 300 : input.version >= 4 ? MAX_ATTACKS : input.version === 3 ? 64 : 15)) fail();
       attacks.push(e.time);
       const notes = e.notes.map((n, j) => {
+        if(input.version>=36&&n?.kind==='kit-level'){if(e.notes.length!==1||n.duration!==.02||!number(n.level,0,1))fail();return {kind:'kit-level',duration:.02,level:n.level};}
         if(input.version>=28&&n?.kind==='kit-stop'){if(e.notes.length!==1||n.duration!==.005)fail();return {kind:'kit-stop',duration:.005};}
         if (input.version >= 27 && ['kick','hat'].includes(n?.kind)) {
           if(e.notes.length!==1 || !number(n.duration,.005,.5) || !number(n.velocity,.15,1) || typeof n.open!=='boolean' || !number(n.choke,.01,.015) || !number(n.pan,-.5,.5) || !number(n.cutoff,n.kind==='kick'?120:6500,n.kind==='kick'?(input.version>=32?360:180):input.version>=28?12000:8500))fail();
@@ -2682,7 +2734,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

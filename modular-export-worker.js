@@ -1,12 +1,13 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-45");
+importScripts("modular-core.js?v=modular-46");
 self.onmessage = ({ data }) => {
   try {
     // Historical handoffs reserve a closing minute; blocks reserve the final room tail.
     const legacy = data.planner === "handoff";
     const leadOrgan = data.planner === "lead-organ";
     const scaleLead = data.planner === "scale-lead-organ";
+    const separate = data.planner === "separate-drummer";
     const faster = data.planner === "faster-808-kit";
     const straight = data.planner === "straight-808-kit";
     const dynamic = data.planner === "dynamic-808-kit";
@@ -19,12 +20,13 @@ self.onmessage = ({ data }) => {
     const rich = data.planner === "rich-phrases";
     const remembering = data.planner === "remembering-phrases";
     const granular = data.planner === "granular-lead-organ";
-    const Planner = faster ? OpenModular.FasterKitEnsemble : straight ? OpenModular.StraightKitEnsemble : dynamic ? OpenModular.DynamicKitEnsemble : groove ? OpenModular.GrooveKitEnsemble : responsive ? OpenModular.ResponsiveKitEnsemble : kit808 ? OpenModular.TR808KitEnsemble : seededTempo ? OpenModular.SeedTempoKitEnsemble : steady ? OpenModular.SteadyKitEnsemble : luminous ? OpenModular.LuminousEnsemble : rich ? OpenModular.RichPhraseEnsemble : remembering ? OpenModular.RememberingEnsemble : granular ? OpenModular.GranularLeadOrganEnsemble : scaleLead ? OpenModular.ScaleLeadOrganEnsemble : leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
+    const Planner = separate ? OpenModular.DrummerEnsemble : faster ? OpenModular.FasterKitEnsemble : straight ? OpenModular.StraightKitEnsemble : dynamic ? OpenModular.DynamicKitEnsemble : groove ? OpenModular.GrooveKitEnsemble : responsive ? OpenModular.ResponsiveKitEnsemble : kit808 ? OpenModular.TR808KitEnsemble : seededTempo ? OpenModular.SeedTempoKitEnsemble : steady ? OpenModular.SteadyKitEnsemble : luminous ? OpenModular.LuminousEnsemble : rich ? OpenModular.RichPhraseEnsemble : remembering ? OpenModular.RememberingEnsemble : granular ? OpenModular.GranularLeadOrganEnsemble : scaleLead ? OpenModular.ScaleLeadOrganEnsemble : leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
     const ensemble = new Planner({ seed: data.seed, tone: data.tone, now: 0, durationLimit: legacy ? 1740 : 1770 });
     for (const player of data.players) {
       ensemble.join(player.id, { seed: player.seed, length: player.length, now: 0 });
 
     }
+    if(separate && data.drummer) ensemble.join(data.drummer.id,{...data.drummer,now:0});
     const events = [];
     for (let tick = 0; tick <= 9000 && ensemble.members.size; tick++) {
       const now = tick / 5;
@@ -32,9 +34,9 @@ self.onmessage = ({ data }) => {
     }
     if (!events.length) throw Error("No notes were generated.");
     const included = events.filter(e => e.at <= 1800);
-    if(steady || seededTempo || kit808 || responsive || groove || dynamic || straight || faster) included.sort((a,b)=>a.at-b.at||a.id-b.id);
+    if(steady || seededTempo || kit808 || responsive || groove || dynamic || straight || faster || separate) included.sort((a,b)=>a.at-b.at||a.id-b.id);
     const origin = included[0].at;
-    const score = { format: "open-modular", version: faster ? 35 : straight ? 34 : dynamic ? 33 : groove ? 32 : responsive ? 31 : kit808 ? 30 : seededTempo ? 29 : steady ? 28 : luminous ? 27 : rich ? 26 : remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
+    const score = { format: "open-modular", version: separate ? 36 : faster ? 35 : straight ? 34 : dynamic ? 33 : groove ? 32 : responsive ? 31 : kit808 ? 30 : seededTempo ? 29 : steady ? 28 : luminous ? 27 : rich ? 26 : remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
       events: included.map(({ at, ...event }) => ({ ...event, time: at - origin })) };
     self.postMessage({ score: OpenModular.validateScore(score) });
   } catch (error) { self.postMessage({ error: error.message }); }

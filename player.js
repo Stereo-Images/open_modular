@@ -1529,7 +1529,7 @@
   }
 
   // =========================
-  const openHats = new WeakMap(), kitGains = new WeakMap(), polishedKits = new WeakMap();
+  const openHats = new WeakMap(), kitGains = new WeakMap(), polishedKits = new WeakMap(), kitLevels = new WeakMap();
   function polishedKit(ctx,destination){
     if(polishedKits.has(destination))return polishedKits.get(destination);
     const nodes=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
@@ -1541,11 +1541,18 @@
     compressor.threshold.value=-24;compressor.knee.value=12;compressor.ratio.value=1.5;
     compressor.attack.value=.015;compressor.release.value=.12;
     const output=own(ctx.createGain());output.gain.value=.63; // Offset native compressor gain compensation.
-    input.connect(shape);shape.connect(compressor);compressor.connect(output);output.connect(destination);
+    input.connect(shape);shape.connect(compressor);compressor.connect(output);
+    const level=own(ctx.createGain());output.connect(level);level.connect(destination);kitLevels.set(destination,level.gain);
     if(ctx!==audioContext)spatialStates.get(ctx).nodes.push(...nodes);
     polishedKits.set(destination,input);return input;
   }
   function scheduleKit(ctx, destination, note, time) {
+    if(note.kind==='kit-level'){
+      polishedKit(ctx,destination);const gain=kitLevels.get(destination);
+      if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(time);
+      else{gain.cancelScheduledValues(time);gain.setValueAtTime(gain.value,time);}
+      gain.linearRampToValueAtTime(note.level,time+.02);return;
+    }
     if(note.kind==='kit-stop'){
       for(const old of kitGains.get(ctx)||[])if(old.end>time){
         if(typeof old.gain.cancelAndHoldAtTime==='function')old.gain.cancelAndHoldAtTime(time);
@@ -1653,7 +1660,7 @@
   function renderGroup(ctx, master, wetSend, group, origin) {
     for (const note of group.notes) {
       const time = origin + note.time;
-      if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") {
+      if (note.kind === "kick" || note.kind === "hat" || (note.kind === "kit-stop" || note.kind === "kit-level")) {
         scheduleKit(ctx, master, note, time);
       } else if (note.kind === "bell") {
         scheduleNote(ctx, master, wetSend, note.freq, time, note.duration, note.volume, 0, 0, note);
@@ -2064,7 +2071,7 @@
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
-        if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") return {...note,time,noiseSeed:event.seed,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
+        if (note.kind === "kick" || note.kind === "hat" || (note.kind === "kit-stop" || note.kind === "kit-level")) return {...note,time,noiseSeed:event.seed,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
           grains: window.OpenModular.granularPlan(event.seed, note.sources.length),
           sources: note.sources.map(source => planEvent({ seed: source.seed, notes: [source.note] }, 0, 23).notes[0]) };

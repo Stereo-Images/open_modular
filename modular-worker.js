@@ -1,14 +1,15 @@
 /* A shared conductor, with one explicitly started audio host for every voice. */
 "use strict";
-importScripts("modular-core.js?v=modular-45");
-const { FasterKitEnsemble, clock } = OpenModular;
+importScripts("modular-core.js?v=modular-46");
+const { DrummerEnsemble, clock } = OpenModular;
 const clients = new Map();
-let ensemble = null, host = null, nextId = 0, lastState = 0, performanceLength = null;
+let ensemble = null, host = null, nextId = 0, lastState = 0, performanceLength = null, performanceRecipe = null;
 const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0];
 function send(client, data) { try { client.port.postMessage(data); } catch { disconnect(client, clock()); } }
 function broadcast(data) { for (const client of clients.values()) send(client, data); }
 function state() {
   return { type: "state", ...(ensemble?.state() || { members: [], tone: null, seed: null }), audioHost: host,
+    drummerAvailable: [...clients.values()].some(c=>c.config?.role==="drummer"),
     available: [...clients.values()].filter(c => c.config?.available !== false && c.config).length,
     notes: ensemble?.events.filter(e => e.at <= clock()).length || 0 };
 }
@@ -17,13 +18,14 @@ function stopGroup(reason = "Ensemble stopped.") {
   // not include boundaries that had been queued but were never heard.
   if (ensemble) ensemble.events = ensemble.events.filter(e => e.at <= clock());
   for (const id of ensemble?.members.keys() || []) ensemble.leave(id, clock());
+  if(ensemble?.drummer)ensemble.leave(ensemble.drummer.id,clock());
   host = null;
   broadcast({ type: "groupStopped", reason }); broadcast(state());
 }
 function disconnect(client, now) {
   clients.delete(client.id); client.port.close();
   if (client.id === host) stopGroup("The audio window closed. Press Play to start a new ensemble.");
-  else ensemble?.leave(client.id, now);
+  else { ensemble?.leave(client.id, now); if(host)performanceRecipe=ensemble.exportRecipe(); }
 }
 self.onconnect = ({ ports: [port] }) => {
   const client = { id: `w${++nextId}`, port, seen: clock(), config: null };
@@ -35,26 +37,38 @@ self.onconnect = ({ ports: [port] }) => {
       switch (data.type) {
         case "configure": {
           if (!["short", "long", "infinite"].includes(data.length)) throw Error("Choose a valid length.");
-          const joining = host && !ensemble.members.has(client.id) && data.join === true;
-          client.config = { length: joining ? performanceLength : data.length, available: data.available !== false };
-          if (host && !ensemble.members.has(client.id) && client.config.available && data.join === true) {
-            ensemble.join(client.id, { seed: newSeed(), length: client.config.length, now });
+          const joining = host && !ensemble.hasParticipant(client.id) && data.join === true;
+          const role=client.config?.role || (data.role==='drummer'?'drummer':'melodic');
+          if(role==='drummer'&&[...clients.values()].some(c=>c!==client&&c.config?.role==='drummer'))
+            return send(client,{type:'drummerUnavailable'});
+          const level=Number.isFinite(data.level)?Math.max(0,Math.min(1,data.level)):1;
+          client.config = { role, level, length: joining ? performanceLength : data.length, available: data.available !== false };
+          if (host && !ensemble.hasParticipant(client.id) && client.config.available && data.join === true) {
+            ensemble.join(client.id, { seed: newSeed(), ...client.config, now });
             send(client, { type: "groupStarted", audioHost: host, ...ensemble.state() });
           }
+          if(host)performanceRecipe=ensemble.exportRecipe();
           broadcast(state()); break;
         }
         case "play": {
           if (host) { send(client, { type: "error", message: "The ensemble is already playing." }); break; }
           const players = [...clients.values()].filter(c => c.config?.available);
           if (!players.some(c => c === client)) throw Error("This player is not ready.");
-          if (players.length > OpenModular.MAX_MEMBERS) throw Error("Open at most eight player windows in this room.");
-          ensemble = new FasterKitEnsemble({ seed: data.seed >>> 0, tone: data.tone, now });
+          if(client.config.role==='drummer')throw Error('Press Play in a melodic player to start the ensemble.');
+          if (players.filter(p=>p.config.role!=='drummer').length > OpenModular.MAX_MEMBERS) throw Error("Open at most eight player windows in this room.");
+          ensemble = new DrummerEnsemble({ seed: data.seed >>> 0, tone: data.tone, now });
           host = client.id;
           performanceLength = client.config.length;
-          for (const player of players) ensemble.join(player.id, { seed: newSeed(), length: player.config.length, now });
+          for (const player of players) ensemble.join(player.id, { seed: newSeed(), ...player.config, now });
           broadcast({ type: "groupStarted", audioHost: host, ...ensemble.state() });
+          if(host)performanceRecipe=ensemble.exportRecipe();
           broadcast(state()); break;
         }
+        case "drummerLevel":
+          if(client.config?.role==='drummer'&&Number.isFinite(data.level)&&data.level>=0&&data.level<=1){
+            client.config.level=data.level;ensemble?.setDrummerLevel(client.id,data.level,now);if(host)performanceRecipe=ensemble.exportRecipe();broadcast(state());
+          }
+          break;
         case "stop": stopGroup(); break;
         case "leave":
           if (client.id === host) stopGroup(typeof data.reason === "string" ? data.reason : "The audio window stopped. Press Play to start again.");
@@ -62,7 +76,7 @@ self.onconnect = ({ ports: [port] }) => {
           break;
         case "disconnect": disconnect(client, now); broadcast(state()); break;
         case "ping": send(client, { type: "pong" }); break;
-        case "performance": send(client, { type: "recipe", request: data.request, recipe: ensemble?.exportRecipe() || null }); break;
+        case "performance": send(client, { type: "recipe", request: data.request, recipe: host ? ensemble?.exportRecipe() : performanceRecipe }); break;
         case "score": send(client, { type: "score", request: data.request, score: ensemble?.snapshot(now) || null }); break;
       }
     } catch (error) { send(client, { type: "error", message: error.message }); }

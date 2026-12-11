@@ -651,3 +651,45 @@ test('native groove delay repeats at dotted eighths and alternates left and righ
  expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
  console.log('Native groove echoes',{first,second,third});
 });
+
+test('separate drummer joins without taking a melodic slot, changes level, and leaves independently',async({context,page})=>{
+ await open(page,'separate-drummer');await page.locator('#modularLength').selectOption('short');
+ await page.locator('#modularPlay').click();
+ const popup=page.waitForEvent('popup');await page.locator('#addDrummer').click();const drummer=await popup;
+ await expect(drummer.locator('#drummerControls')).toBeVisible();
+ await expect(page.locator('#ensembleStatus')).toHaveText('1 voice + drummer · 121 Hz');
+ await expect(drummer.locator('#windowStatus')).toContainText('Listening');
+ expect(await drummer.evaluate(()=>modularProbe.contexts.length)).toBe(0);
+ await drummer.locator('#drummerLevel').fill('35');
+ await expect.poll(()=>page.evaluate(()=>modularProbe.messages.filter(m=>m.type==='state').at(-1)?.members.find(m=>m.role==='Drummer')?.level)).toBe(.35);
+ await expect.poll(()=>page.evaluate(()=>modularProbe.messages.filter(m=>m.type==='events').flatMap(m=>m.events).filter(e=>e.notes[0].kind==='kit-level').at(-1)?.notes[0].level)).toBe(.35);
+ const duplicate=await context.newPage();await duplicate.goto('/modular.html?room=separate-drummer&role=drummer');
+ await expect(duplicate.locator('#windowStatus')).toContainText('already open');await duplicate.close();
+ await expect(page.locator('#ensembleStatus')).toHaveText('1 voice + drummer · 121 Hz');
+ await drummer.close();await expect(page.locator('#ensembleStatus')).toHaveText('1 voice · 121 Hz');
+ await expect(page.locator('#addDrummer')).toBeEnabled();
+ await expect.poll(()=>page.evaluate(()=>modularProbe.messages.filter(m=>m.type==='events').flatMap(m=>m.events).filter(e=>e.notes[0].kind==='kit-level').at(-1)?.notes[0].level)).toBe(0);
+ expect(await page.evaluate(()=>OpenModularAudio.state().running)).toBe(true);
+ await page.locator('#modularStop').click();
+});
+
+test('native drummer level is included in WAV, mutes delay tails, and survives score reload',async({page})=>{
+ test.setTimeout(120000);await open(page,'drummer-export');
+ const kick={kind:'kick',bpm:120,duration:.25,velocity:.7,open:false,choke:.012,pan:0,cutoff:360};
+ const hat={kind:'hat',bpm:120,duration:.2,velocity:.9,open:true,choke:.012,pan:.2,cutoff:12000,accentGain:2.5};
+ const score={format:'open-modular',version:36,seed:42,tone:121,events:[
+  {time:0,seed:1,performer:'d',notes:[{kind:'kit-level',duration:.02,level:.5}]},
+  {time:.1,seed:2,performer:'d',notes:[kick]},
+  {time:.5,seed:3,performer:'d',notes:[hat]},
+  {time:.8,seed:4,performer:'d',notes:[{kind:'kit-level',duration:.02,level:0}]},
+  {time:1,seed:5,performer:'d',notes:[kick]}
+ ]};
+ const render=async()=>{const d=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await d).path());};
+ await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'drummer.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});
+ await expect(page.locator('#exportScore')).toBeEnabled();const a=await render();const b=await render();
+ const sr=a.readUInt32LE(24);let peak=0,muted=0,diff=0;
+ expect(a.length).toBe(b.length);
+ for(let i=44;i<a.length;i+=2){const x=a.readInt16LE(i);peak=Math.max(peak,Math.abs(x));diff=Math.max(diff,Math.abs(x-b.readInt16LE(i)));if((i-44)/4/sr>1)muted=Math.max(muted,Math.abs(x));}
+ expect(peak).toBeGreaterThan(10);expect(peak).toBeLessThan(32767);expect(muted).toBe(0);expect(diff).toBeLessThanOrEqual(1);
+ console.log('Drummer WAV',{peak,muted,diff});
+});
