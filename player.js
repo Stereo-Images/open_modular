@@ -356,14 +356,16 @@
   // Allow the per-voice lowpass to settle before disconnecting its output.
   const VOICE_SETTLE_SECONDS = 0.1;
 
-  function registerVoice(ctx, nodes, endTime) {
+  function registerVoice(ctx, nodes, endTime, countsForEnd = true) {
+    const voice = { nodes, releaseAt: endTime + (offlineVoices.has(ctx) ? 1 : VOICE_SETTLE_SECONDS) };
     if (offlineVoices.has(ctx)) {
-      offlineVoices.get(ctx).push({ nodes, releaseAt: endTime + 1 });
-      return;
+      offlineVoices.get(ctx).push(voice);
+      return voice;
     }
-    if (ctx !== audioContext || !bus) return;
-    activeVoices.add({ nodes, releaseAt: endTime + VOICE_SETTLE_SECONDS });
-    bus.lastVoiceEnd = Math.max(bus.lastVoiceEnd, endTime + VOICE_SETTLE_SECONDS);
+    if (ctx !== audioContext || !bus) return voice;
+    activeVoices.add(voice);
+    if (countsForEnd) bus.lastVoiceEnd = Math.max(bus.lastVoiceEnd, endTime + VOICE_SETTLE_SECONDS);
+    return voice;
   }
 
   function cleanupFinishedVoices() {
@@ -551,6 +553,10 @@
 
   function disposeNoteDrift(ctx) {
     const state = spatialStates.get(ctx);
+    if(state?.dubRoom){
+      for(const mod of state.dubRoom.modulators){try{mod.osc.stop(ctx.currentTime);}catch{}mod.osc.disconnect();mod.gain.disconnect();}
+      for(const bank of state.dubRoom.banks.values())for(const node of bank.nodes)node.disconnect();
+    }
     if (state) for (const node of state.nodes) node.disconnect();
     spatialStates.delete(ctx);
   }
@@ -588,7 +594,7 @@
     bus = null;
   }
 
-  function buildMixBus(seed = sessionSeed, roomSeconds = 10, roomProfile = "classic", highpass = false, mediaBridge = true, reverbHighpass = 40) {
+  function buildMixBus(seed = sessionSeed, roomSeconds = 10, roomProfile = "classic", highpass = false, mediaBridge = true, reverbHighpass = 40, version = 0) {
     ensureAudioContext();
     teardownBusHard();
 
@@ -629,6 +635,7 @@
       // Schedule the whole performance ahead of the current render quantum.
       const origin = audioContext.currentTime + 0.05;
       initializeNoteDrift(audioContext, seed);
+      if(version>=39)initializeDubRoom(audioContext,reverbNode.buffer,origin);
       const sendOutput = highpassOutput(audioContext, reverbSend, highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(reverbPreDelay);
       resonators = createMovingResonators(audioContext, sendOutput, reverbPreDelay, undefined,
@@ -1557,7 +1564,7 @@
       for(const old of kitGains.get(ctx)||[])if(old.end>time){
         if(typeof old.gain.cancelAndHoldAtTime==='function')old.gain.cancelAndHoldAtTime(time);
         else{old.gain.cancelScheduledValues(time);old.gain.setValueAtTime(Math.max(.0001,old.constant?old.peak:old.peak*Math.pow(.0001/old.peak,Math.max(0,time-old.time)/(old.end-old.time))),time);}
-        old.gain.linearRampToValueAtTime(.0001,time+.005);
+        old.gain.linearRampToValueAtTime(note.kitDub?0:.0001,time+.005);
       }
       kitGains.delete(ctx);openHats.delete(ctx);return;
     }
@@ -1583,7 +1590,7 @@
         osc.frequency.setValueAtTime(76,time);osc.frequency.exponentialRampToValueAtTime(44,time+.035);
       }
       osc.connect(filter);osc.start(time);osc.stop(end);
-      if(note.kitGroove){
+      if(note.kitGroove&&!note.kitDub){
         // Warm upper body makes the pulse audible beyond sub-bass playback.
         // All partials share the same muffled filter and click-free envelope.
         for(const [ratio,level] of [[2,.28],[3,.08],[4,.20],[5,.14],[6,.10]]){
@@ -1607,6 +1614,7 @@
         gain.gain.value=level;body.connect(gain);gain.connect(filter);body.start(time);body.stop(end);
       }
     } else {
+      const sources=[];
       let ringing=(openHats.get(ctx)||[]).filter(h=>h.end>time);
       if(!note.open){
         for(const old of ringing){
@@ -1614,9 +1622,10 @@
           if(typeof g.cancelAndHoldAtTime==='function')g.cancelAndHoldAtTime(time);
           else {g.cancelScheduledValues(time);g.setValueAtTime(Math.max(.0001,old.constant?old.peak:old.peak*Math.pow(.0001/old.peak,Math.max(0,time-old.time)/(old.end-old.time))),time);}
           g.exponentialRampToValueAtTime(.0001,time+note.choke);
+          if(note.kitDub)for(const source of old.sources??[])source.stop(time+note.choke);
         }
         ringing=[];
-      } else ringing.push({gain:amp.gain,time,peak,end});
+      } else ringing.push({gain:amp.gain,time,peak,end,sources});
       openHats.set(ctx,ringing);
       const high=own(ctx.createBiquadFilter());high.type='highpass';high.frequency.value=note.kitPolish?8500:note.kit808?7000:3400;high.Q.value=.6;high.connect(filter);
       const mix=own(ctx.createGain());mix.gain.value=note.kit808?.65:.13;
@@ -1626,12 +1635,13 @@
       } else mix.connect(high);
       const frequencies=note.kit808?[205,304,370,523,541,800]:[1,1.342,1.781,2.113,2.537,2.913].map(r=>2053*r);
       for(const frequency of frequencies){
-        const o=own(ctx.createOscillator());o.type='square';o.frequency.value=frequency;o.connect(mix);o.start(time);o.stop(end);
+        const o=own(ctx.createOscillator());sources.push(o);o.type='square';o.frequency.value=frequency;o.connect(mix);o.start(time);o.stop(end);
       }
-      if(!note.kit808){
+      if(!note.kit808||note.kitDub){
         const noise=own(ctx.createBufferSource()),buffer=ctx.createBuffer(1,Math.ceil(note.duration*ctx.sampleRate),ctx.sampleRate);
         const data=buffer.getChannelData(0),rng=mulberry32(note.noiseSeed);
-        for(let i=0;i<data.length;i++)data[i]=(rng()*2-1)*.35;
+        for(let i=0;i<data.length;i++)data[i]=(rng()*2-1)*(note.kitDub?.08:.35);
+        sources.push(noise);
         noise.buffer=buffer;noise.connect(high);noise.start(time);noise.stop(end);
       }
       // A 5% tight, low-passed reflection, before the common choke envelope.
@@ -1668,10 +1678,114 @@
     if(ctx!==audioContext)spatialStates.get(ctx).nodes.push(...nodes);
   }
 
+  // A generation owns both its dry voice and its contribution to the SAME
+  // room impulse. This lets a pivot groom a ringing tail without leaving
+  // forbidden pitches behind in a shared convolver. Equal pitches reuse it.
+  function initializeDubRoom(ctx, buffer, origin, endTime) {
+    const modulators=[[220,.017,300],[640,.011,240],[1500,.009,180]].map(([frequency,rate,depth])=>{
+      const osc=trackNode(ctx,ctx.createOscillator()),gain=trackNode(ctx,ctx.createGain());
+      osc.type='sine';osc.frequency.value=rate;gain.gain.value=depth;osc.connect(gain);
+      osc.start(origin);if(Number.isFinite(endTime))osc.stop(endTime);
+      return {frequency,osc,gain};
+    });
+    spatialStates.get(ctx).dubRoom={buffer,origin,modulators,banks:new Map()};
+  }
+  function dubRoomBank(ctx,destination,note,time) {
+    const state=spatialStates.get(ctx),room=state.dubRoom;
+    for(const [id,old] of room.banks)if(old.until<ctx.currentTime-1)room.banks.delete(id);
+    let bank=room.banks.get(note.voiceId);
+    if(!bank){
+      const nodes=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
+      const dry=own(ctx.createGain()),wet=own(ctx.createGain()),mix=own(ctx.createGain());
+      const send=own(ctx.createGain()),inputHP=createHighpass(ctx,60,own),pre=own(ctx.createDelay(.1));
+      // Match automateMix's .12-density send and its original continuous rise.
+      const target=.5625;send.gain.setValueAtTime(target*(1-Math.exp(-Math.max(0,time-room.origin)/2.5)),time);
+      send.gain.setTargetAtTime(target,time,2.5);wet.connect(send);send.connect(inputHP);
+      pre.delayTime.value=.015;inputHP.connect(pre);
+      const blend=own(ctx.createGain());blend.gain.value=.1;blend.connect(pre);
+      const modulationTargets=[];
+      for(const mod of room.modulators){
+        const filter=own(ctx.createBiquadFilter());filter.type='bandpass';filter.frequency.value=mod.frequency;filter.Q.value=1.2;
+        mod.gain.connect(filter.detune);inputHP.connect(filter);filter.connect(blend);
+        modulationTargets.push([mod.gain,filter.detune]);
+      }
+      nodes.push({disconnect(){for(const [gain,param] of modulationTargets){try{gain.disconnect(param);}catch{}}}});
+      const reverb=own(ctx.createConvolver());reverb.buffer=room.buffer;pre.connect(reverb);
+      const low=own(ctx.createBiquadFilter());low.type='lowpass';low.frequency.value=4200;low.Q.value=.7;reverb.connect(low);
+      const high=createHighpass(ctx,180,own),returned=own(ctx.createGain());returned.gain.value=REVERB_RETURN_LEVEL;
+      low.connect(high);high.connect(returned);returned.connect(mix);dry.connect(mix);
+      const groom=own(ctx.createBiquadFilter()),gain=own(ctx.createGain());groom.type='lowpass';groom.frequency.value=16000;groom.Q.value=0;
+      mix.connect(groom);groom.connect(gain);gain.connect(destination);
+      bank={dry,wet,groom,gain,nodes,sources:[],until:time,registration:null};room.banks.set(note.voiceId,bank);
+      // Unbatched test/export contexts still own their complete graph.
+      if(ctx!==audioContext&&!offlineVoices.has(ctx))state.nodes.push(...nodes);
+    }
+    const until=Math.max(bank.until,time+note.duration+window.OpenModular.DUB.tail);
+    if(bank.gain.gain.cancelAndHoldAtTime)bank.gain.gain.cancelAndHoldAtTime(time);
+    else{bank.gain.gain.cancelScheduledValues(time);bank.gain.gain.setValueAtTime(bank.registration?Math.max(0,Math.min(1,(bank.until-time)/.02)):1,time);}
+    bank.gain.gain.linearRampToValueAtTime(1,time+.01);
+    bank.gain.gain.setValueAtTime(1,until-.02);bank.gain.gain.linearRampToValueAtTime(0,until);
+    bank.until=until;
+    if(!bank.registration)bank.registration=registerVoice(ctx,bank.nodes,until,false);
+    bank.registration.releaseAt=until+(offlineVoices.has(ctx)?1:.1);
+    return bank;
+  }
+  function scheduleDubTone(ctx,destination,note,time){
+    const bank=dubRoomBank(ctx,destination,note,time),d=note.dub,end=time+note.duration;
+    const nodes=[],sources=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
+    const source=()=>{const osc=own(ctx.createOscillator());sources.push(osc);osc.type='sine';return osc;};
+    const carrier=source(),body=source(),bodyGain=own(ctx.createGain()),amp=own(ctx.createGain()),filter=own(ctx.createBiquadFilter());
+    carrier.frequency.value=note.freq;body.frequency.value=note.freq*d.ratio;
+    // All non-transient sidebands stay harmonic, at conservative depth.
+    bodyGain.gain.setValueAtTime(note.freq*d.index,time);
+    bodyGain.gain.linearRampToValueAtTime(note.freq*Math.max(note.kind==='bass'?.12:.15,d.index*.65),end);
+    body.connect(bodyGain);bodyGain.connect(carrier.frequency);
+    amp.gain.setValueAtTime(0,time);amp.gain.linearRampToValueAtTime(note.volume,time+d.attack);
+    const shoulder=time+d.attack+(note.duration-d.attack-d.release)*.3;
+    amp.gain.exponentialRampToValueAtTime(Math.max(.000001,note.volume*d.body),shoulder);
+    amp.gain.exponentialRampToValueAtTime(Math.max(.000001,note.volume*d.body*.12),end-d.release);
+    amp.gain.linearRampToValueAtTime(0,end);
+    filter.type='lowpass';filter.frequency.value=d.cutoff;filter.Q.value=0;
+    carrier.connect(amp);amp.connect(filter);
+    const pan=own(ctx.createStereoPanner()),level=own(ctx.createGain()),send=own(ctx.createGain());
+    pan.pan.setValueAtTime(note.production.panStart,time);pan.pan.linearRampToValueAtTime(note.production.panEnd,end);
+    level.gain.value=Math.SQRT2;send.gain.value=note.production.roomSend;
+    filter.connect(pan);pan.connect(level);level.connect(bank.dry);level.connect(send);send.connect(bank.wet);
+    carrier.start(time);carrier.stop(end);body.start(time);body.stop(end);
+    if(d.transientIndex){
+      const strike=own(ctx.createOscillator()),index=own(ctx.createGain());strike.type='sine';strike.frequency.value=note.freq*d.transientRatio;
+      index.gain.setValueAtTime(note.freq*d.transientIndex,time);
+      index.gain.exponentialRampToValueAtTime(note.freq*.001,time+d.transientDecay);
+      index.gain.linearRampToValueAtTime(0,time+d.transientDecay+d.transientRelease);
+      strike.connect(index);index.connect(carrier.frequency);strike.start(time);strike.stop(time+d.transientDecay+d.transientRelease);
+    }
+    const registration=registerVoice(ctx,nodes,end);bank.sources=bank.sources.filter(s=>s.end>time);
+    bank.sources.push({sources,end,registration});
+    if(ctx!==audioContext&&!offlineVoices.has(ctx))spatialStates.get(ctx).nodes.push(...nodes);
+  }
+  function scheduleDubDamp(ctx,note,time){
+    const room=spatialStates.get(ctx).dubRoom;
+    for(const id of note.targets){
+      const bank=room.banks.get(id);if(!bank)continue;
+      const end=time+note.duration,gain=bank.gain.gain;
+      if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(time);
+      else{gain.cancelScheduledValues(time);gain.setValueAtTime(Math.max(0,Math.min(1,(bank.until-time)/.02)),time);}
+      gain.linearRampToValueAtTime(0,end);
+      bank.groom.frequency.setValueAtTime(16000,time);bank.groom.frequency.exponentialRampToValueAtTime(note.cutoff,end);
+      bank.until=Math.min(bank.until,end);bank.registration.releaseAt=bank.until+(offlineVoices.has(ctx)?1:.1);
+      for(const part of bank.sources)if(part.end>end){
+        for(const osc of part.sources){try{osc.stop(end);}catch{}}
+        part.registration.releaseAt=end+(offlineVoices.has(ctx)?1:.1);
+      }
+    }
+  }
+
   function renderGroup(ctx, master, wetSend, group, origin) {
     for (const note of group.notes) {
       const time = origin + note.time;
-      if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || (note.kind === "kit-stop" || note.kind === "kit-level")) {
+      if(note.kind==='voice-damp')scheduleDubDamp(ctx,note,time);
+      else if(note.dub)scheduleDubTone(ctx,master,note,time);
+      else if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || (note.kind === "kit-stop" || note.kind === "kit-level")) {
         scheduleKit(ctx, master, note, time);
       } else if (note.kind === "bell") {
         scheduleNote(ctx, master, wetSend, note.freq, time, note.duration, note.volume, 0, 0, note);
@@ -1907,6 +2021,7 @@
       if (sessionSnapshot.highpass) masterInput.connect(offlineMaster);
       offlineMaster.connect(offlineCtx.destination);
       initializeNoteDrift(offlineCtx, sessionSnapshot.seed);
+      if(sessionSnapshot.modular&&sessionSnapshot.version>=39)initializeDubRoom(offlineCtx,offlineReverb.buffer,0,exportDuration);
       const sendOutput = highpassOutput(offlineCtx, offlineSend, sessionSnapshot.highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(offlinePreDelay);
       offlineResonators = createMovingResonators(offlineCtx, sendOutput, offlinePreDelay, exportDuration,
@@ -2082,7 +2197,8 @@
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
-        if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || (note.kind === "kit-stop" || note.kind === "kit-level")) return {...note,time,noiseSeed:event.seed,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
+        if(version>=39&&(note.kind==='voice-damp'||note.dub))return {...note,time};
+        if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || (note.kind === "kit-stop" || note.kind === "kit-level")) return {...note,time,noiseSeed:event.seed,kitDub:version>=39,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
           grains: window.OpenModular.granularPlan(event.seed, note.sources.length),
           sources: note.sources.map(source => planEvent({ seed: source.seed, notes: [source.note] }, 0, 23).notes[0]) };
@@ -2177,7 +2293,7 @@
       if (ctx.state !== "running") throw Error("Audio could not start. Press Play to try again.");
       stopAllManual(true);
       sessionSnapshot = null;
-      buildMixBus(seed, window.OpenModular.roomSeconds(version), window.OpenModular.roomProfile(version), version >= 12, false, version >= 34 ? 180 : 40);
+      buildMixBus(seed, window.OpenModular.roomSeconds(version), window.OpenModular.roomProfile(version), version >= 12, false, version >= 34 ? 180 : 40, version);
       currentVersion = version;
       automateMix(bus.masterGain, bus.reverbSend, bus.origin, 0.12);
       isPlaying = true;

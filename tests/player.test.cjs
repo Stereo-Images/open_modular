@@ -45,6 +45,10 @@ function harness(source = fs.readFileSync(path.join(__dirname, '../player.js'), 
     createBiquadFilter() { return this.node('filter'); }
     createConvolver() { return this.node('convolver'); }
     createDelay() { return this.node('delay'); }
+    createWaveShaper() { return this.node('waveshaper'); }
+    createDynamicsCompressor() {
+      const n=this.node('compressor');for(const key of ['threshold','knee','ratio','attack','release'])n[key]=param();return n;
+    }
     createMediaStreamDestination() {
       const n = this.node('stream');
       const track = { stopped: false, stop() { this.stopped = true; } };
@@ -193,6 +197,34 @@ function modularAudioHarness() {
   h.api.initializeModularAudio();
   return h;
 }
+
+test('format-39 FM transients stop by 180 ms, wet tails groom to zero, and live/export agree',async()=>{
+ const score=require('./fixtures/dub-score.cjs')(),live=modularAudioHarness(),offline=modularAudioHarness();
+ await live.sandbox.OpenModularAudio.start(42,39);
+ for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;
+  assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:2.5+e.time}));}
+ const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
+ assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
+ const transients=ctx.nodes.filter(n=>n.kind==='oscillator'&&n.type==='sine'&&n.frequency.value>10&&n.stopTime-n.startTime<=.180001);
+ assert.equal(transients.length,7);
+ assert.ok(transients.every(n=>n.stopTime-n.startTime>=.09&&n.stopTime-n.startTime<=.180001));
+ const roomBanks=ctx.nodes.filter(n=>n.kind==='convolver');assert.equal(roomBanks.length,9,'one shared-IR bank per generation, reused on restrike');
+ assert.ok(roomBanks.every(n=>n.buffer===roomBanks[0].buffer));
+ const damped=ctx.nodes.filter(n=>n.kind==='filter'&&n.frequency.events.some(e=>e[0]==='exp'&&e[1]===280));
+ assert.equal(damped.length,3);
+ for(const filter of damped){const end=filter.frequency.events.at(-1)[2];
+  const gain=filter.connections[0];assert.ok(gain.gain.events.some(e=>e[0]==='ramp'&&e[1]===0&&e[2]===end));}
+ const hats=ctx.nodes.filter(n=>n.kind==='oscillator'&&n.type==='square'&&n.startTime===.75);
+ assert.equal(hats.length,6);assert.ok(hats.every(n=>Math.abs(n.stopTime-.862)<1e-8));
+ assert.ok(ctx.nodes.some(n=>n.kind==='bufferSource'&&n.startTime===.75&&Math.abs(n.stopTime-.862)<1e-8));
+ assert.equal(ctx.nodes.filter(n=>n.kind==='oscillator'&&n.startTime===1).length,1,'kick is one filtered sine');
+ const returns=ctx.nodes.filter(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='set'&&e[1]===.24));
+ assert.ok(returns.every(n=>n.gain.events.some(e=>e[0]==='ramp'&&e[1]===0&&Math.abs(e[2]-1.205)<1e-8)));
+ for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
+ assert.ok(ctx.nodes.some(n=>n.kind==='convolver'&&n.disconnected));
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
+});
 
 function envelopeScore(envelope) {
   return { format: 'open-modular', version: 5, seed: 42, tone: 121,

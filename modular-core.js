@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 38;
+  const VERSION = 39;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -2677,8 +2677,8 @@
       if(this.drummer){
         if(w&&!w.stopped){
           const cue=result.events.find(e=>e.notes[0].kind==='bell'&&e.at>=w.nominalEnd&&e.at<=w.end);
-          if(cue&&w.section!==5)stopWindow(cue.at,cue);
-          if(w.section===5&&cue&&!w.codaStarted){w.kickEnd=cue.at;w.codaStarted=true;}
+          if(cue&&(w.cut===undefined?w.section!==5:w.cut))stopWindow(cue.at,cue);
+          if(w.cut===undefined&&w.section===5&&cue&&!w.codaStarted){w.kickEnd=cue.at;w.codaStarted=true;}
           if(!w.stopped&&w.end<=horizon&&w.end>=now+.03)stopWindow(w.end,null);
         }
         if(w&&w.end<now+.01){this.drumWindow=null;w=null;}
@@ -2919,6 +2919,267 @@
     snapshot(now) { return { ...super.snapshot(now), version: 38 }; }
   }
 
+  // Format 39 refines the same four slots, section map and free bell block
+  // clock. The drum grid has one continuous phase even while the kit is absent.
+  const DUB = Object.freeze({ bpmMin: 86, bpmMax: 96, upperMin: 240, upperMax: 1320,
+    bassMin: 41.2, bassMax: 110, lowLimit: 220, upperGap: 4, bassGap: 7, tail: 25.465 });
+  const dubClash = (a, b) => [1, 6].includes(pc(Math.round(Math.abs(a - b))));
+  const dubVoicingCache = new Map();
+  function dubVoicings(tone, chord, count, bass) {
+    const key = `${tone}/${chord.tones}/${count}/${bass}`;
+    if (dubVoicingCache.has(key)) return dubVoicingCache.get(key);
+    const choices = [], found = [];
+    for (let n = -12; n < 48; n++) {
+      const f = tone * 2 ** (n / 12);
+      if (f > DUB.upperMin && f <= DUB.upperMax && chord.tones.includes(pc(n)) &&
+          (bass === null || n - bass >= DUB.bassGap && !dubClash(n, bass))) choices.push(n);
+    }
+    function visit(notes, from) {
+      if (notes.length === count) { found.push(notes); return; }
+      for (let i = from; i < choices.length; i++) {
+        const n = choices[i];
+        if (notes.some(old => n - old < DUB.upperGap || pc(n) === pc(old) || dubClash(n, old))) continue;
+        visit([...notes, n], i + 1);
+      }
+    }
+    visit([], 0); dubVoicingCache.set(key, found); return found;
+  }
+  function dubTone(seed, freq, duration, bass = false) {
+    const r = random(seed ^ 0x44554246), swell = !bass && duration >= 2 && r() < .16;
+    const ratios = freq >= 480 ? [.5, 1, 2, 2, 3] : [1, 2, 2, 3];
+    return {
+      attack: bass ? .25 + r() * .4 : swell ? .6 + r() * .8 : .006 + r() * .039,
+      release: Math.min(duration * .25, .3 + r() * .55), body: .38 + r() * .2,
+      ratio: bass ? 1 : ratios[Math.floor(r() * ratios.length)],
+      index: bass ? .12 + r() * .18 : .15 + r() * .55,
+      cutoff: bass ? 180 + r() * 270 : 950 + r() * 3250,
+      transientRatio: bass ? 1 : [Math.SQRT2, 2.76][Math.floor(r() * 2)],
+      transientIndex: bass ? 0 : 1 + r() * 1.8,
+      transientDecay: .08 + r() * .09, transientRelease: .01,
+      panDrift: bass ? 0 : (r() - .5) * .08
+    };
+  }
+  class DubEnsemble extends HarmonicEnsemble {
+    constructor(options) {
+      super(options);
+      this.kitBpm = this.masterBpm = 86 + Math.floor(random(this.seed ^ 0x44554254)() * 11);
+      this.dubRng = random(this.seed ^ 0x44554248); this.dubGroups = []; this.dubPending = [];
+      this.dubPitches = []; this.dubUntil = -Infinity; this.dubPivotNext = false;
+      this.dubVoiceSerial = 0; this.dubStage = 0; this.dubCues = []; this.dubLog = [];
+      this.dubCell = []; this.dubCellStep = 0; this.dubOpening = [];
+      this.dubLastBell = null; this.dubRepeats = 0;
+      this.nextDrumEntryAt = this.origin;
+    }
+    bassSemiFor(root) {
+      const choices = [];
+      for (let n = -36; n <= 0; n++) {
+        const f = this.tone * 2 ** (n / 12);
+        if (pc(n) === root && f >= DUB.bassMin && f <= DUB.bassMax) choices.push(n);
+      }
+      return choices.sort((a,b)=>Math.abs(a-(this.dubBass??-15))-Math.abs(b-(this.dubBass??-15)))[0];
+    }
+    chooseDubVoicing(chord, bass, count) {
+      const options = dubVoicings(this.tone, chord, count, bass).map(notes => ({ value: notes,
+        cost: notes.reduce((sum,n,i)=>sum+Math.abs(n-(this.dubPitches[i]??(14+i*6))),0) }));
+      if (!options.length) return null;
+      options.sort((a,b)=>a.cost-b.cost); const best = options[0].cost;
+      return choose(options.filter(o=>o.cost<=best+4).map(o=>({value:o.value,weight:Math.exp((best-o.cost)/2)})),this.dubRng);
+    }
+    prepareHarmony(at, count) {
+      this.ensureForm();
+      const size = Math.min(4, this.members.size);
+      if (at < this.dubUntil && this.dubPitches.length === size) return false;
+      const chapter = this.chapterAt(at);
+      if (this.dubChapter !== chapter.key || this.dubPitches.length !== size) {
+        this.dubChapter = chapter.key; this.dubCell = []; this.dubCellStep = 0;
+      }
+      let pivot = null;
+      const recall = this.dubCellStep >= 2 ? this.dubCell[this.dubCellStep - 2] : null;
+      if (recall) pivot = { chord: recall.chord, bass: recall.bass, notes: [...recall.notes] };
+      if (!pivot && this.dubCellStep === 1 && this.dubPitches.length === size) {
+        const candidates = ['Imaj9','vi7','vi9','IVmaj9','ii9'].map(name=>journeyChord(name,this.keyCenter));
+        if (this.dubRng() < .14) for (const [name,root] of [['bVImaj9',8],['bVIImaj9',10]])
+          candidates.push({name,tones:[0,4,7,11,2].map(n=>pc(n+root+this.keyCenter)),includeRoot:true});
+        const options = candidates.filter(c=>c.tones[0]!==pc(this.dubBass??0)).flatMap(c=>{
+          const bass=this.bassSemiFor(c.tones[0]),notes=this.chooseDubVoicing(c,bass,size);
+          if(!notes)return [];
+          const common=notes.filter(n=>this.dubPitches.some(p=>pc(p)===pc(n))).length;
+          return common>=Math.min(2,size)?[{value:{chord:c,bass,notes},weight:2**(common*2)}]:[];
+        });
+        if(options.length)pivot=choose(options,this.dubRng);
+      }
+      let changed = false;
+      if (pivot) {
+        this.dubChord=pivot.chord; this.dubBass=pivot.bass; this.dubPitches=pivot.notes;
+      } else {
+        this.chordBlocks=this.chordQuota; this.harmonyHoldUntil=at;
+        changed=super.prepareHarmony(at,count);
+        this.dubChord=this.chord; this.dubBass=this.bassSemiFor(this.chord.tones[0]);
+        this.dubPitches=this.chooseDubVoicing(this.dubChord,this.dubBass,size);
+        if(!this.dubPitches)throw Error('No open four-voice voicing fits this root.');
+      }
+      this.dubPivotNext=!this.dubPivotNext; this.dubStage++;
+      if (this.dubCellStep < 2) this.dubCell[this.dubCellStep] = {
+        chord: this.dubChord, bass: this.dubBass, notes: [...this.dubPitches] };
+      if (this.dubOpening.length < 2) this.dubOpening.push({
+        chord: this.dubChord, bass: this.dubBass, notes: [...this.dubPitches] });
+      this.dubCellStep = (this.dubCellStep + 1) % 4;
+      this.dubUntil=at+12+this.dubRng()*12;
+      this.dubLog.push({at,until:this.dubUntil,pivot:Boolean(pivot),refrain:Boolean(recall),harmony:this.dubChord.name,
+        upper:[...this.dubPitches],bass:this.dubBass});
+      return changed;
+    }
+    bassPivotOptions(){return [];}
+    makeBlock(at) {
+      const proposed=super.makeBlock(at),section=this.sectionAt(at);
+      if(!proposed.length)return proposed;
+      // Keep the existing form's recollections, now remembering the actual
+      // open voicing rather than the pre-filter proposal.
+      const rememberedIndex=proposed.find(e=>e.recollection!==undefined)?.recollection;
+      if(rememberedIndex!==undefined && this.dubOpening.length){
+        const memory=this.dubOpening[rememberedIndex%this.dubOpening.length];
+        if(memory.notes.length===this.dubPitches.length){
+          this.dubChord=memory.chord;this.dubBass=memory.bass;this.dubPitches=[...memory.notes];this.dubStage++;
+        }
+      }
+      const members=[...this.members.values()],pitched=proposed.filter(e=>['bell','organ','bass'].includes(e.notes[0].kind));
+      const upper=pitched.filter(e=>e.notes[0].kind!=='bass');
+      const selected=[...upper].sort((a,b)=>members.findIndex(m=>m.id===a.performer)-members.findIndex(m=>m.id===b.performer));
+      const slots=members.length<=4?new Map(members.map((m,i)=>[m.id,i])):new Map(selected.map((e,i)=>[e.performer,i]));
+      const targets=pitched.map(e=>{
+        const bass=e.notes[0].kind==='bass';
+        const slot=slots.get(e.performer);
+        return {event:e,bass,semi:bass?this.dubBass:this.dubPitches[Math.min(slot,this.dubPitches.length-1)]};
+      }).filter(t=>t.semi!==undefined);
+      // A sparse refrain still has a melodic turn: do not let one exposed
+      // note repeat indefinitely just because its chord remains beautiful.
+      const alone=targets.filter(t=>!t.bass);
+      if(alone.length===1&&alone[0].semi===this.dubLastBell&&this.dubRepeats>=4){
+        const alternatives=dubVoicings(this.tone,this.dubChord,1,this.dubBass)
+          .map(n=>n[0]).filter(n=>pc(n)!==pc(alone[0].semi))
+          .sort((a,b)=>Math.abs(a-alone[0].semi)-Math.abs(b-alone[0].semi));
+        if(alternatives.length)alone[0].semi=alternatives[0];
+      }
+      // A bass root is one sustained voice, not a new low oscillator on every block.
+      const active=this.dubGroups.filter(g=>g.until>at);
+      let desired=targets.filter(t=>!t.bass||!active.some(g=>g.kind==='bass'&&g.semi===t.semi&&!g.damping));
+      let exiting=this.drumWindow&&!this.drumWindow.stopped&&this.drumWindow.cut&&at>=this.drumWindow.nominalEnd;
+      if(exiting)desired=desired.filter(t=>!t.bass).slice(-1);
+      const damp=new Set();
+      for(const g of active)for(const t of desired){
+        const same=g.performer===t.event.performer&&g.kind===(t.bass?'bass':'bell')&&g.semi===t.semi;
+        if(same)continue;
+        if(g.kind==='bass'&&t.bass || g.kind==='bell'&&!t.bass&&
+          (g.performer===t.event.performer||pc(g.semi)===pc(t.semi)||Math.abs(g.semi-t.semi)<4) || dubClash(g.semi,t.semi))damp.add(g);
+      }
+      const desiredOwners=new Set(desired.filter(t=>!t.bass).map(t=>t.event.performer));
+      if(new Set([...active.filter(g=>g.kind==='bell').map(g=>g.performer),...desiredOwners]).size>4)
+        for(const g of active)if(g.kind==='bell'&&!desiredOwners.has(g.performer))damp.add(g);
+      let start=at; const result=[];
+      const fade=1.5+this.dubRng()*.7;
+      for(const g of damp){
+        if(!g.damping){g.damping=true;g.until=Math.min(g.until,at+fade);
+          result.push({id:++this.sequence,at,seed:0,performer:g.performer,
+            notes:[{kind:'voice-damp',duration:fade,targets:[g.id],cutoff:280}]});}
+        start=Math.max(start,g.until+.01);
+      }
+      if(desired.some(t=>t.bass))start=this.origin+Math.ceil((start-this.origin)/(60/this.masterBpm)-1e-9)*60/this.masterBpm;
+      if(this.drumWindow&&!this.drumWindow.stopped&&this.drumWindow.cut&&start>=this.drumWindow.nominalEnd){
+        exiting=true;desired=desired.filter(t=>!t.bass).slice(-1);
+      }
+      if(start>at)this.nextAt=Math.max(this.nextAt,start+this.span);
+      for(const t of desired){
+        const e=t.event,old=e.notes[0],kind=t.bass?'bass':'bell';
+        if(!t.bass&&t.semi===this.dubLastBell&&this.dubRepeats>=4)continue;
+        let group=this.dubGroups.find(g=>g.performer===e.performer&&g.kind===kind&&g.semi===t.semi&&!g.damping&&g.until>start);
+        if(group&&group.stage===this.dubStage&&group.strikes>=4&&!t.bass)continue;
+        if(!group){group={id:`v${++this.dubVoiceSerial}`,performer:e.performer,kind,semi:t.semi,start,until:start,strikes:0};this.dubGroups.push(group);}
+        if(group.stage!==this.dubStage){group.stage=this.dubStage;group.strikes=0;}group.strikes++;
+        const r=random(e.seed^0x44554244),duration=t.bass?Math.max(2,this.dubUntil-start):Math.max(1,Math.min(8,this.span*(.85+r()*.3)));
+        const freq=this.tone*2**(t.semi/12),sound=dubTone(e.seed,freq,duration,t.bass);
+        if(exiting&&!t.bass)sound.attack=.006;
+        const note={kind,freq,duration,volume:t.bass?.085:(.056/Math.sqrt(Math.max(1,upper.length)))*(.94+r()*.12),
+          tension:0,instability:0,voiceId:group.id,dub:sound,
+          production:{panStart:t.bass?0:old.production.panStart,panEnd:t.bass?0:clamp(old.production.panStart+sound.panDrift,-.6,.6),
+            brightness:.5,roomSend:t.bass?.25:old.production.roomSend??.4}};
+        group.until=Math.max(group.until,start+duration+DUB.tail);
+        const event={...e,at:start,notes:[note],harmony:this.dubChord.name,chordTones:[...this.dubChord.tones],
+          motion:t.bass?'common-tone-pivot':e.motion};
+        result.push(event);this.soundingPitches.set(e.performer,t.semi);
+        if(!t.bass){this.dubRepeats=t.semi===this.dubLastBell?this.dubRepeats+1:1;this.dubLastBell=t.semi;}
+        this.dubCues.push({at:start,harmony:this.dubChord.name,frequency:freq});
+        const member=this.members.get(e.performer);if(member?.ending)member.endAt=Math.max(member.endAt,group.until);
+      }
+      this.dubGroups=this.dubGroups.filter(g=>g.until>at);
+      this.dubCues=this.dubCues.filter(c=>c.at>=at-120);
+      if(this.dubUntil>start+.6)this.nextAt=Math.max(start+.6,Math.min(this.nextAt,this.dubUntil));
+      return result.sort((a,b)=>a.at-b.at||a.id-b.id);
+    }
+    planHarmony(now){
+      const result=BlockEnsemble.prototype.plan.call(this,now),horizon=now+1.5;
+      const future=new Set(result.events.filter(e=>e.at>horizon));
+      this.events=this.events.filter(e=>!future.has(e));this.dubPending.push(...future);
+      const ready=this.dubPending.filter(e=>e.at<=horizon&&e.at>=now+.03);
+      this.dubPending=this.dubPending.filter(e=>e.at>horizon);
+      result.events=result.events.filter(e=>!future.has(e));result.events.push(...ready);this.events.push(...ready);
+      result.events.sort((a,b)=>a.at-b.at||a.id-b.id);this.events.sort((a,b)=>a.at-b.at||a.id-b.id);
+      return result;
+    }
+    drumHarmonyAt(at){return this.dubCues.findLast(c=>c.at<=at)??{harmony:this.dubChord?.name??'Imaj9'};}
+    startFormWindow(cue,section,deadline){
+      if(cue.at<this.nextDrumEntryAt)return;
+      const beat=60/this.masterBpm,start=this.origin+Math.ceil((cue.at-this.origin)/beat-1e-9)*beat;
+      const room=Math.min(90,section.end+6-start,deadline-1-start);
+      if(room<45)return;
+      const r=random(this.seed^Math.imul(this.drumWindows.length+1,0x44525749));
+      const duration=45+r()*Math.max(0,Math.min(38,room-7));
+      const cut=this.drumWindows.length%2===0,end=start+Math.min(room,duration+(cut?7:0));
+      const w={index:this.drumWindows.length,key:section.key,section:section.index,cycle:0,start,end,
+        nominalEnd:start+duration,bar:0,bars:Math.ceil((end-start)/(4*beat)),bpm:this.masterBpm,
+        profile:{name:cut?'cut':'taper'},cut,cueId:cue.id,cueKind:cue.notes[0].kind,barPlans:[],exit:'bars',kickEnd:end};
+      this.drumWindow=w;this.drumWindows.push(w);this.usedDrumSections.add(section.key);
+      this.nextDrumEntryAt=end+60+r()*60;
+    }
+    planDrumBar(w){
+      const bar=w.bar,beat=60/this.masterBpm,at=w.start+bar*4*beat;
+      const r=random(this.seed^Math.imul(w.index+1,0x44554257)^Math.imul(bar+1,0x44554242));
+      const color=kitHarmonicColor(this.drumHarmonyAt(at).harmony),busy=color==='suspended'||color==='minor';
+      const half=color==='settled'&&Math.floor(bar/4)%3===2;
+      const windowGain=w.cut?1:clamp((w.nominalEnd-at)/(2*4*beat),.05,1);
+      const add=(step,note)=>{const time=at+step*beat;if(time<w.end)this.kitPending.push({id:++this.kitSequence,at:time,
+        seed:Math.floor(r()*4294967296),performer:this.drummer.id,notes:[{bpm:this.masterBpm,choke:.012,windowGain,...note}]});};
+      const kickSteps=half?[0,2]:[0,1,2,3];
+      for(const step of kickSteps)add(step,{kind:'kick',duration:.42,velocity:[.58,.52,.55,.52][step]*(.9+r()*.2),
+        open:false,pan:0,cutoff:120+r()*40});
+      const rest=r()<.3?{start:r()<.5?1:2,length:r()<.5?1:2}:null;
+      const hits=[.5,2.5,...(r()<(busy?.8:.25)?[1.5,3.5]:[])].map(step=>({step,accent:step===(bar%2?.5:2.5)}));
+      const triplet=busy&&r()<.18,skitter=r()<(busy?.55:.18);
+      if(skitter)for(const step of triplet?[3,3+1/3,3+2/3]:[2.75,3,3.25])hits.push({step,accent:false});
+      const unique=[...new Map(hits.map(h=>[h.step,h])).values()].sort((a,b)=>a.step-b.step);
+      const closes=[];
+      for(const h of unique){
+        if(rest&&h.step>=rest.start&&h.step<rest.start+rest.length)continue;
+        const open=h.accent&&r()<(busy?.35:.1),velocity=h.accent?.75+r()*.25:.15+r()*.13;
+        add(h.step,{kind:'hat',duration:open?.2:.05,velocity,accentGain:1,open,pan:.2,cutoff:h.accent?12000:10000});
+        if(open)closes.push(h.step+.25);
+      }
+      for(const step of closes)if(step<4&&!unique.some(h=>h.step===step)&&!(rest&&step>=rest.start&&step<rest.start+rest.length))
+        add(step,{kind:'hat',duration:.05,velocity:.15+r()*.13,accentGain:1,open:false,pan:.2,cutoff:10000});
+      w.barPlans.push({at,bar,color,half,kickSteps,triplet:triplet&&skitter,rest});w.bar++;
+    }
+    plan(now){
+      if(now>=this.nextDrumEntryAt){const section=this.sectionAt(now);if(section.end-now>=45)this.usedDrumSections.delete(section.key);}
+      return super.plan(now);
+    }
+    state(){const s=super.state();return {...s,tempo:this.masterBpm,harmony:this.dubChord?.name??s.harmony,
+      members:s.members.map(m=>m.role==='Drummer'?m:{...m,role:m.ending?'Finishing':this.members.get(m.id)?.active?'Bell voice':'Resting'})};}
+    exportRecipe(){return {...super.exportRecipe(),planner:'dub-ensemble'};}
+    snapshot(now){const s={...super.snapshot(now),version:39,masterBpm:this.masterBpm};
+      const ids=new Set(s.events.flatMap(e=>e.notes.map(n=>n.voiceId)).filter(Boolean));
+      s.events=s.events.map(e=>e.notes[0].kind==='voice-damp'?{...e,notes:[{...e.notes[0],targets:e.notes[0].targets.filter(id=>ids.has(id))}]}:e)
+        .filter(e=>e.notes[0].kind!=='voice-damp'||e.notes[0].targets.length);return s;}
+  }
+
   class GranularLeadOrganEnsemble extends ScaleLeadOrganEnsemble {
     constructor(options) {
       super(options);
@@ -2986,10 +3247,11 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
+    if(input.version===39&&(!Number.isInteger(input.masterBpm)||!number(input.masterBpm,86,96)))fail();
     const scale = registerScale(input.version);
     let previous = -1, lastGranular = -Infinity, granularCount = 0;
     const attacks = [];
@@ -3002,6 +3264,30 @@
       if (attacks.length >= (input.version >= 31 ? 360 : input.version >= 18 ? 300 : input.version >= 4 ? MAX_ATTACKS : input.version === 3 ? 64 : 15)) fail();
       attacks.push(e.time);
       const notes = e.notes.map((n, j) => {
+        if(input.version===39&&n?.kind==='voice-damp'){
+          if(e.notes.length!==1||!number(n.duration,1.5,2.2)||n.cutoff!==280||!Array.isArray(n.targets)||
+            !n.targets.length||n.targets.length>8||n.targets.some(id=>typeof id!=='string'||!/^v\d{1,6}$/.test(id)))fail();
+          return {kind:'voice-damp',duration:n.duration,targets:[...new Set(n.targets)],cutoff:n.cutoff};
+        }
+        if(input.version===39&&['bell','bass'].includes(n?.kind)){
+          const bass=n.kind==='bass',d=n.dub,p=n.production;
+          if(e.notes.length!==1||typeof n.voiceId!=='string'||!/^v\d{1,6}$/.test(n.voiceId)||
+            !number(n.freq,bass?DUB.bassMin:DUB.upperMin+.00001,bass?DUB.bassMax:DUB.upperMax)||
+            !number(n.duration,bass?2:1,bass?24:8)||!number(n.volume,0,.1)||n.tension!==0||n.instability!==0||
+            !p||!number(p.panStart,-.6,.6)||!number(p.panEnd,-.6,.6)||p.brightness!==.5||!number(p.roomSend,0,1)||
+            bass&&(p.panStart!==0||p.panEnd!==0)||!d)fail();
+          if(!number(d.attack,bass?.25:.006,bass?.65:1.4)||!bass&&!number(d.attack,.006,.045)&&!number(d.attack,.6,1.4)||
+            !number(d.release,.25,.85)||d.attack+d.release>=n.duration||!number(d.body,.38,.58)||
+            ![.5,1,2,3].includes(d.ratio)||d.ratio===.5&&n.freq<480||bass&&d.ratio!==1||
+            !number(d.index,bass?.12:.15,bass?.3:.7)||!number(d.cutoff,bass?180:950,bass?450:4200)||
+            !(bass?d.transientRatio===1:[Math.SQRT2,2.76].includes(d.transientRatio))||
+            !number(d.transientIndex,bass?0:1,bass?0:2.8)||!number(d.transientDecay,.08,.17)||d.transientRelease!==.01||
+            !number(d.panDrift,bass?0:-.04,bass?0:.04))fail();
+          return {kind:n.kind,freq:n.freq,duration:n.duration,volume:n.volume,tension:0,instability:0,voiceId:n.voiceId,
+            production:{panStart:p.panStart,panEnd:p.panEnd,brightness:.5,roomSend:p.roomSend},
+            dub:Object.fromEntries(['attack','release','body','ratio','index','cutoff','transientRatio','transientIndex','transientDecay','transientRelease','panDrift'].map(k=>[k,d[k]]))};
+        }
+        if(input.version===39&&!['kick','hat','kit-stop','kit-level'].includes(n?.kind))fail();
         if(input.version>=36&&n?.kind==='kit-level'){if(e.notes.length!==1||n.duration!==.02||!number(n.level,0,1))fail();return {kind:'kit-level',duration:.02,level:n.level};}
         if(input.version>=28&&n?.kind==='kit-stop'){if(e.notes.length!==1||n.duration!==.005)fail();return {kind:'kit-stop',duration:.005};}
         if(input.version>=37&&n?.kind==='snare'){
@@ -3009,6 +3295,8 @@
           return {kind:'snare',duration:n.duration,velocity:n.velocity,open:false,choke:.012,pan:n.pan,cutoff:4500,bpm:n.bpm,windowGain:n.windowGain??1};
         }
         if (input.version >= 27 && ['kick','hat'].includes(n?.kind)) {
+          if(input.version===39&&(n.bpm!==input.masterBpm||n.kind==='kick'&&!number(n.cutoff,120,160)||
+            n.kind==='hat'&&(!number(n.velocity,.15,.28)&&!number(n.velocity,.75,1))))fail();
           if(e.notes.length!==1 || !number(n.duration,.005,.5) || !number(n.velocity,.15,1) || typeof n.open!=='boolean' || !number(n.choke,.01,.015) || !number(n.pan,-.5,.5) || !number(n.cutoff,n.kind==='kick'?120:6500,n.kind==='kick'?(input.version>=32?360:180):input.version>=28?12000:8500))fail();
           if(n.windowGain!==undefined&&!number(n.windowGain,.05,1))fail();
           if(n.accentGain!==undefined&&(input.version<28||!number(n.accentGain,1,input.version>=33?3.5:3)))fail();
@@ -3141,10 +3429,36 @@
       return { id: i + 1, time: e.time, seed: e.seed, performer: e.performer,
         ending: e.ending === true, notes };
     });
-    return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
+    if(input.version===39){
+      // Include wet tails: imported scores cannot bypass the conductor.
+      const groups=new Map();
+      for(const e of events)for(const n of e.notes){
+        if(n.kind==='voice-damp'){
+          for(const id of n.targets){const old=groups.get(id);if(!old||old.damping)fail();
+            old.damping=true;old.until=Math.min(old.until,e.time+n.duration);}
+        }else if(n.dub){
+          const semi=12*Math.log2(n.freq/input.tone);
+          if(Math.abs(semi-Math.round(semi))>1e-6)fail();
+          const old=groups.get(n.voiceId);
+          if(old&&(old.damping||old.kind!==n.kind||old.freq!==n.freq||old.performer!==e.performer))fail();
+          const active=[...groups.values()].filter(g=>g.until>e.time+1e-8&&g.id!==n.voiceId);
+          if(n.kind==='bell'&&active.filter(g=>g.kind==='bell').length>=4)fail();
+          for(const g of active){
+            const gap=Math.abs(semi-g.semi);
+            if(dubClash(semi,g.semi)||n.kind==='bass'&&g.kind==='bass'||
+              n.kind==='bell'&&g.kind==='bell'&&(pc(Math.round(semi))===pc(Math.round(g.semi))||gap<4-1e-6)||
+              n.kind!==g.kind&&gap<7-1e-6)fail();
+          }
+          groups.set(n.voiceId,{id:n.voiceId,kind:n.kind,freq:n.freq,semi,performer:e.performer,
+            until:Math.max(old?.until??0,e.time+n.duration+DUB.tail)});
+        }
+      }
+    }
+    return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone,
+      ...(input.version===39?{masterBpm:input.masterBpm}:{}),events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, HarmonicEnsemble, openBellTimbre, openBellGesture, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, HarmonicEnsemble, DubEnsemble, DUB, dubTone, dubClash, dubVoicings, openBellTimbre, openBellGesture, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

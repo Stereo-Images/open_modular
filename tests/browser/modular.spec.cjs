@@ -74,9 +74,9 @@ test('one Play synchronizes four players through the sparse opening', async ({ c
   expect(new Set(result.upper.map(e=>e.notes[0].production.panStart)).size).toBe(1);
   expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(1);
   for(const e of result.bells){const n=e.notes[0];
-    expect(n.envelope.attack).toBeGreaterThanOrEqual(.005);
-    expect(n.envelope.attack).toBeLessThanOrEqual(n.envelope.shape==='chord-swell'?Math.min(3,n.duration*.44):.12);
-    expect(n.production.strikeColor).toBeGreaterThanOrEqual(0);
+    expect(n.dub.attack).toBeGreaterThanOrEqual(.006);
+    expect(n.dub.attack).toBeLessThanOrEqual(1.4);
+    expect(n.freq).toBeGreaterThan(240);
   }
   expect(result.first.length).toBeGreaterThan(0); // Sparse opening starts the shared output.
   expect(result.outputs).toBe(1);expect(result.recording).toBe(1);expect(result.sharedMix).toBe(true);
@@ -233,7 +233,7 @@ test('saved scores contain every voice, replay independently, and export real no
 });
 
 test('full performance button downloads a complete melodic WAV and a reusable generated score', async ({ page, context }) => {
-  test.setTimeout(600000);
+  test.setTimeout(1800000);
   const players = [page];
   for (let i = 1; i < 4; i++) players.push(await context.newPage());
   for (const player of players) {
@@ -260,11 +260,11 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(38);
+  expect(score.version).toBe(39);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
-  for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
-  for (const kind of kinds) expect(['bell', 'organ', 'bass', 'kick', 'hat', 'snare', 'kit-stop', 'kit-level']).toContain(kind);
+  for (const kind of ['bell', 'bass', 'kick', 'hat','voice-damp']) expect(kinds.has(kind)).toBe(true);
+  for (const kind of kinds) expect(['bell', 'bass', 'kick', 'hat', 'voice-damp', 'kit-stop', 'kit-level']).toContain(kind);
   // The final figure leaves a breath while the accompaniment finishes its hold.
   expect(Math.max(...score.events.map(e => e.time + e.notes[0].duration))).toBeGreaterThanOrEqual(179.9);
   let last, repeated = 0;
@@ -705,6 +705,24 @@ test('native varied bells export reproducibly with swelled and metallic attacks 
  let endpoint=0;for(let i=a.length-400;i<a.length;i+=2)endpoint=Math.max(endpoint,Math.abs(a.readInt16LE(i)));
  expect(endpoint).toBeLessThanOrEqual(4);expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
  console.log('Varied bell WAV',{duration,peak,diff,endpoint});
+});
+
+test('native dub bells, bass pivots, wet-tail grooming and choked kit export reproducibly',async({page})=>{
+ // Independent long room returns make this deliberately heavier than the
+ // historical single-convolver render, especially on shared CI machines.
+ test.setTimeout(480000);await open(page,'dub-native-export');
+ const score=require('../fixtures/dub-score.cjs')();
+ const load=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'dub.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});await expect(page.locator('#exportScore')).toBeEnabled();};
+ const render=async()=>{const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
+ await load();const a=await render();await page.reload();await load();const b=await render();
+ expect(a.length).toBe(b.length);expect(a.readUInt32LE(24)).toBe(44100);expect(a.readUInt16LE(22)).toBe(2);
+ let peak=0,diff=0;for(let i=44;i<a.length;i+=2){peak=Math.max(peak,Math.abs(a.readInt16LE(i)));diff=Math.max(diff,Math.abs(a.readInt16LE(i)-b.readInt16LE(i)));}
+ const duration=(a.length-44)/(44100*4);expect(duration).toBeGreaterThanOrEqual(20.02);expect(duration).toBeLessThanOrEqual(43.486);
+ expect(peak).toBeGreaterThan(100);expect(peak).toBeLessThan(10000);expect(diff).toBeLessThanOrEqual(1);
+ let endpoint=0;for(let i=a.length-400;i<a.length;i+=2)endpoint=Math.max(endpoint,Math.abs(a.readInt16LE(i)));
+ expect(endpoint).toBeLessThanOrEqual(4);expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
+ await fs.writeFile('/tmp/open-dub-native-check.wav',a);
+ console.log('Dub WAV',{duration,peak,diff,endpoint});
 });
 
 test('native drummer level is included in WAV, mutes delay tails, and survives score reload',async({page})=>{
