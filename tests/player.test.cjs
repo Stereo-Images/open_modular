@@ -2161,7 +2161,7 @@ test('reference bell and organ playback keeps legacy voices with wet-only room m
  live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
 });
 
-for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['climate',47],['warm-arc',48]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
+for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['climate',47],['warm-arc',48],['reference-voicing',49]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
  const score=require(`./fixtures/${name}-score.cjs`)(),live=modularAudioHarness(),offline=modularAudioHarness();
  await live.sandbox.OpenModularAudio.start(42,version);
  for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:e.time+2.5}));}
@@ -2175,6 +2175,17 @@ for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['c
  assert.ok(hats.length);assert.ok(hats.every(n=>n.frequency.value<=11000));
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
+});
+
+test('format-49 organ voices retain the reference registration, envelope and slow effects',async()=>{
+ const fixture=require('./fixtures/reference-voicing-score.cjs')(),event=fixture.events.find(e=>e.notes[0].kind==='organ'),renders=[];
+ for(const version of [35,49]){
+  const h=modularAudioHarness(),score={...fixture,version,events:[{...event,time:0}]};
+  const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+  renders.push({voices:voiceControls(ctx),lfos:ctx.nodes.filter(n=>n.kind==='oscillator'&&n.frequency.value<1).map(n=>[n.frequency.value,n.startTime,n.stopTime])});
+  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ }
+ assert.deepEqual(renders[1],renders[0]);assert.equal(renders[1].lfos.length,3);
 });
 
 test('format-43 kick has deeper filtered body and a short clear transient without changing saved format 42',async()=>{
@@ -2258,7 +2269,7 @@ test('ride wash survives hat chokes but obeys the common kit cut and releases al
 
 test('format-46 damps only the kick body and retains the exact format-45 attack branch',async()=>{
  const attacks=[];
- for(const version of [45,46,47,48])for(const duration of [.42,.005]){
+ for(const version of [45,46,47,48,49])for(const duration of [.42,.005]){
   const h=modularAudioHarness(),score={format:'open-modular',version,seed:42,tone:121,events:[
    {time:1,seed:81,performer:'d',spectralMotion:{seed:42,clock:0,level:0,target:1},notes:[{kind:'kick',bpm:120,duration,velocity:.58,open:false,choke:.012,pan:0,cutoff:360}]},
    {time:1.1,seed:0,performer:'d',spectralMotion:{seed:42,clock:.1,level:0,target:0},notes:[{kind:'kit-stop',duration:.005}]}
