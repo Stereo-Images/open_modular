@@ -6,7 +6,7 @@
 
 **[Open the player](https://stereo-images.github.io/open_modular/)**
 
-One lead bell plays short scale phrases above individually processed organ voices and bass. The original four-window harmonic arrangement is joined by intermittent synthesized 808-style kick, closed hi-hat, and open hi-hat. The kick marks all four beats at a seed-selected tempo while subtle accents and small hat flurries keep the rhythm moving. Long gaps leave the bell-and-organ ensemble exposed.
+One lead bell plays short scale phrases above individually processed organ voices and bass. The original four-window harmonic arrangement is joined by intermittent synthesized 808-style kick, closed hi-hat, and open hi-hat. Each drum passage holds one seed-selected tempo. The kick moves between a clear quarter-note pulse and wider half-time spacing while hats respond to the harmony with ghost notes, displaced accents, and short flurries. Long gaps leave the bell-and-organ ensemble exposed.
 
 Open Modular develops separately from [Open](https://github.com/Stereo-Images/open). The two-track *Open* release was made with the original player. Its music and source repository are unchanged by this experiment.
 
@@ -33,20 +33,44 @@ The original format-23 four-window bell and organ notes, timing, and timbres are
 
 The palette includes major/minor ninths, sixth/ninth chords, and suspended ninths. Each supporting organ note has an independent oscillator bank, envelope, stereo position, high-pass filter, slow flange, partially wet filter movement, and airy reverb send. Attacks vary between **220–400 ms**, followed by the original hold and **450 ms** release. Organ levels stay beneath the bell.
 
-The kick plays quarter notes on all four beats during each drum window at **78–104 BPM**, with a base tempo chosen from the performance seed. Each drum window holds its tempo steady. The third window in each four-window cycle shifts by a seeded 6–9 BPM, upward when the base is 95 BPM or below and downward otherwise; the next window returns to the base tempo. The same seed reproduces the complete sequence of tempos. Its velocity accents repeat [0.58, 0.50, 0.54, 0.50] with ±0.0175 seeded variation, multiplied by the window’s kick gain below. The synthesized 808-style kick sweeps 150→58 Hz in 12 ms, then settles at 48 Hz by 45 ms, through a 360 Hz low-pass (Q 0.5). Its 420 ms envelope has a 1.5 ms attack and a stronger level (0.112 × velocity, about 11 dB above format 31). Harmonics 2–6 have relative gains 0.28, 0.08, 0.20, 0.14, and 0.10 and share the same pitch sweep, filter, and envelope. The 192–288 Hz body helps the kick translate to small speakers while the 48 Hz fundamental retains its weight. The smooth filter keeps the attack muffled instead of adding a bright click. The kick remains below the bell peaks in the reference mix. Closed and open hats share six square oscillators at 205, 304, 370, 523, 541, and 800 Hz, a 10 kHz band-pass (Q 0.65), and a 7 kHz high-pass (Q 0.6), with no noise sample. These are native Web Audio approximations of the 808 sound, not recordings or a component-level emulation. The kit contains only these three voices. Hats retain occasional extra sixteenths and light room coloration. Ghost velocity stays at 0.18–0.28; accented off-beats retain 0.75–0.95 velocity with a 2.2–3× gain boost depending on the window and a 12 kHz low-pass for more metallic presence (10 kHz for ghosts). Closed hats decay over 40–75 ms. Some accents open for 200 ms; a following closed hit chokes them over 12 ms. The kick is dry; hats use a 5% reflection at 29 ms, low-passed at 5.5 kHz. Hats now feed a dotted-eighth ping-pong delay: each echo arrives after 0.75 beat, with a 24% return level, 38% feedback per crossing, stereo positions −0.6/+0.6, and an 8 kHz low-pass on each pass. At 92 BPM the echoes are spaced about 489 ms apart; at 101 BPM they are about 446 ms apart. Eight cascaded repeats reproduce this feedback decay, with a final 25 ms fade. The signal graph has no cycle, keeping repeat timing deterministic across offline renders. The coordinated drum cut silences these echoes too. Neither uses the large bell convolver.
+The kit stays in **4/4**, with one **78–104 BPM** clock per drum window. Harmony never speeds up or slows down a running window. At the entrance, the conductor reads the actual harmony, bell register and brightness, and bass register, then chooses a seeded integer tempo from this table:
 
-Drum windows now begin exactly on a bass arrival, first eligible after 1:46 in Long/Infinite or 0:14 in Short. Solo performances use a bell arrival when no bass player is available. After a window ends, a seeded 80–120 second silence must pass before the next bass can wake the kit. Most windows last up to 24 complete bars (18 for Short); the spare window allows up to 90 seconds to find its exit. After 45 seconds it prefers a bright bell (brightness ≥0.5) in a bass-free block with at most one slow organ voice. After 75 seconds any bright bell is eligible as a fallback. A 5 ms anti-click ramp cuts the kit and both delay returns on that strike. The bell and organ room tails continue. Finite performances reserve at least 20 seconds after the last drum bar, and Long/Infinite omit a new window if fewer than 45 seconds would fit. All drums share one conductor and output. The independent drum streams never change the bell, organ, or bass sequence.
+| Harmony and register at entry | Tempo band |
+| --- | --- |
+| Settled I/IV color, bell below 330 Hz and bass at or below 75 Hz | 78–84 BPM |
+| Other settled I/IV color | 84–92 BPM |
+| Unsettled color, bell at least 330 Hz and brightness at least 0.55 | 96–104 BPM |
+| Other minor, suspended, or moving color | 88–98 BPM |
 
-The four window characters repeat over longer performances. Ghost velocities stay at 0.18–0.28 throughout. Hat density changes through the chance of a sparse two-upbeat bar and an extra pair of sixteenths, rather than changing the grid inside a passage.
+When the band allows it, the next window differs from the previous one by at least 4 BPM. The same performance seed and players reproduce these decisions. The next **bar**, rather than the audio clock, responds to harmony within a window:
 
-| Window | Tempo | Hat accent gain | Sparse-bar chance | Extra-skitter chance | Kick gain |
-| --- | --- | --- | --- | --- | --- |
-| Opening | Seed base | 2.5× | 20% | 30% | 1.00× |
-| Spare | Seed base | 2.2× | 70% | 8% | 0.94× |
-| Lift | Base ±6–9 BPM | 3.0× | 10% | 45% | 1.08× |
-| Return | Seed base | 2.4× | 50% | 12% | 1.00× |
+| Harmonic color | Kick and hat behavior | Base flurry chance | Base upbeat-accent chance |
+| --- | --- | --- | --- |
+| Imaj9, IVmaj9, I6/9, IV6/9 | Half-time kicks on beats 1 and 3 in 65% of bars; otherwise all four beats. Hats favor two widely spaced upbeats and quiet ghosts. | 8% | 12% |
+| ii9, vi9, vi7 | Quarter-note kicks, more offbeat hats, and occasional gaps inside the bar. | 42% | 32% |
+| V9sus4 | Quarter-note kicks, more sixteenth/triplet flurries and brief open hats. | 60% | 42% |
 
-Accented-hit probabilities are 25%, 16%, 34%, and 18%; open-hat probabilities among accents are 30%, 20%, 38%, and 24%, respectively. Dotted-eighth delay times are calculated from every hit’s window BPM. Previously scheduled echoes keep their timing; the long silent gap clears them before the next tempo begins. Off-beat eighth-note accents stay on the grid. Sixteenth-note ornaments use seeded 56–59% swing, while ghost hits receive at most ±4 ms of timing variation. Open-hat choke follow-ups retain their exact spacing. Coincident hat hits are merged, with the closed choke taking priority. The kick remains exactly on all four quarter-note beats.
+The color classifier also recognizes borrowed-root labels, but this update adds no borrowed chords to the approved four-window harmony. Flurries alternate between 2–4 sixteenths and three triplets. Triplets, open-hat barks and their choke follow-ups stay exactly on the grid. Other sixteenth ornaments retain seeded 56–59% swing; ghost timing can vary by at most ±4 ms. Coincident hat hits merge into one strike, and a closed choke wins over an open bark.
+
+Kick dynamics use the familiar beat weights [0.58, 0.50, 0.54, 0.50], a 0.94–1.06 shared bar touch, and a 0.88–1.12 per-hit touch. A nearby accented hat adds a 4% kick lift. Window gains apply afterward; final velocity is bounded to 0.38–0.80. This gives the kick and hats a shared accent pattern while every kick remains on an exact quarter-note position. The phone-friendly muffled sound is unchanged: a 150→58 Hz pitch sweep over 12 ms, settling at 48 Hz by 45 ms, through a 360 Hz low-pass (Q 0.5). The 420 ms envelope has a 1.5 ms attack and level 0.112 × velocity. Harmonics 2–6 have relative gains 0.28, 0.08, 0.20, 0.14, and 0.10 and share that sweep, filter and envelope. The 192–288 Hz body helps the kick carry on small speakers.
+
+Closed and open hats share six square oscillators at 205, 304, 370, 523, 541, and 800 Hz, a 10 kHz band-pass (Q 0.65), and a 7 kHz high-pass (Q 0.6). These native Web Audio approximations use no samples; the kit contains only kick, closed hat and open hat. Ghost velocity remains 0.18–0.28 with a 10 kHz low-pass; accents use 0.75–0.95 with a 12 kHz low-pass and the window gains below. Closed hats last 40–75 ms. Open barks last 200 ms, followed a sixteenth later by a closed hat that chokes them over 12 ms. Open probability among accents is 12% on settled harmony, 34% on other harmony, or 46% during an unsettled Lift passage. Non-upbeat accents use 35% of the upbeat probability.
+
+The kick is dry. Hats use a 5% reflection at 29 ms, low-passed at 5.5 kHz, plus dotted-eighth ping-pong echoes: 0.75 beat per crossing, 24% first return, 38% level retained per repeat, stereo positions −0.6/+0.6, and an 8 kHz low-pass on every pass. Eight cascaded repeats reproduce this feedback decay with a final 25 ms fade. The graph has no feedback cycle, preserving repeat timing in offline exports. Every echo follows its own window BPM; the silent gap clears the tails before a new tempo starts. Neither drum voice uses the large bell convolver.
+
+Drum windows begin exactly on a bass arrival, first eligible after 1:46 in Long/Infinite or 0:14 in Short. Solo performances use a bell arrival. A seeded 80–120 second silence must pass before the next entrance. Most windows last up to 24 bars (18 in Short); the cut window has up to 90 seconds to find its exit. The four characters repeat over longer performances:
+
+| Window | Hat accent gain | Activity change from harmonic baseline | Kick gain |
+| --- | --- | --- | --- |
+| Opening | 2.5× | Baseline | 1.00× |
+| Gather and cut, first 40 seconds | 2.2× | Flurry probability −12 percentage points; accent probability −6 points; wider gaps | 0.94× |
+| Gather and cut, after 40 seconds | 2.9× | Flurry probability +10 points; accent probability +12 points; hold activity until the cut | 1.00× |
+| Lift | 3.5× | Flurry probability +12 points; accent probability +10 points | 1.12× |
+| Return | 2.4× | Flurry probability −12 points; accent probability −6 points; wider gaps | 1.00× |
+
+Flurry probability is bounded to 0–75%. The cut window does not taper before its exit: after 45 seconds it prefers a bright bell (brightness ≥0.5) in a bass-free block with at most one slow organ voice. After 75 seconds any bright bell is eligible as a fallback. A 5 ms anti-click ramp cuts the kick, hats and **all eight echo returns** exactly on that bell strike. The pitched instruments and their room tails continue. Other windows let their final hits and echoes decay naturally. Finite performances reserve at least 20 seconds after the last drum bar, and Long/Infinite omit a new window if fewer than 45 seconds would fit.
+
+All drums share one conductor and output. Their independent random streams and read-only harmonic cues leave the bell, organ and bass notes, timing, and timbres unchanged. Earlier saved scores and recipes retain their previous drum arrangements and sound.
 
 The organ avoids doubled upper pitch classes and semitone clusters and stays beneath the moving melody. Quiet supporting voices may form whole-tone seconds. Reverberation can overlap a new harmony, and FM overtones can produce beating and tension.
 

@@ -253,7 +253,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(32);
+  expect(score.version).toBe(33);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(4);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
@@ -623,7 +623,7 @@ test('granular scores replay and export reproducible stereo clouds with quiet co
   console.log('Granular WAV',{duration,dryEnd,peak,maxDifference:error,endpoint});
 });
 
-for(const version of[28,30,31,32])test(`native format-${version} kit stop silences an accented open hat and kick without a room tail`,async({page})=>{
+for(const version of[28,30,31,32,33])test(`native format-${version} kit stop silences an accented open hat and kick without a room tail`,async({page})=>{
  const score={format:'open-modular',version,seed:42,tone:121,events:[
  {time:1,seed:81,performer:'w0',notes:[{kind:'hat',bpm:92,duration:.2,velocity:.9,accentGain:2.5,open:true,choke:.012,pan:.2,cutoff:version>=30?12000:11000}]},
  {time:1,seed:82,performer:'w0',notes:[{kind:'kick',bpm:92,duration:version>=30?.42:.25,velocity:.58,open:false,choke:.012,pan:0,cutoff:version>=32?360:version>=30?180:160}]},
