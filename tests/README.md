@@ -244,3 +244,5 @@ Format 41 reference tests compare pitched notes, timbres and timing directly wit
 Format 42 adds bounded Short/Long durations including tails, repeated four-chord paths, iteration-specific FM colors, rare snare, and native live/offline audio parity using the reference bell filter. Historical format 41 checks remain.
 
 Format 43 deepens and darkens the kick body while separating its brief transient. Tests retain the format-42 kick unchanged and verify the new pitch descent, filtered body and bounded attack.
+
+Format 44 brings the kick forward by 4 dB before kit processing, adds a body shoulder and strengthens its brief attack. Saved format-43 kicks retain their earlier envelope and level.

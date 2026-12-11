@@ -4,7 +4,7 @@ function run(e){for(let i=0;i<4600;i++)e.plan(i/5);return core.validateScore(e.s
 test('warm studies bound full tails, retain low bells and four-repeat limit across roots and membership',()=>{
  for(const seed of [0,1,7,42])for(const length of ['short','long'])for(const count of [1,4,8])for(const tone of [110,121,200]){
  const e=make(seed,length,count,tone),s=run(e),end=Math.max(...s.events.flatMap(e=>e.notes.map(n=>e.time+n.duration)));
- assert.equal(s.version,43);assert.ok(end+2>=(length==='short'?120:600));assert.ok(end+core.TAIL<=(length==='short'?180:900));
+ assert.equal(s.version,44);assert.ok(end+2>=(length==='short'?120:600));assert.ok(end+core.TAIL<=(length==='short'?180:900));
  let last,repeats=0;for(const event of s.events.filter(e=>e.notes[0].kind==='bell')){const n=event.notes[0];assert.ok(n.freq>=220&&n.freq<=415.3);repeats=n.freq===last?repeats+1:1;assert.ok(repeats<=4);last=n.freq;assert.equal(n.envelope.attack,.005);assert.equal(n.production.strikeColor,undefined);}
  assert.deepEqual(e.formLog.map(x=>x.index),length==='short'?[0,1,2,6]:[0,1,2,3,4,5,6]);
  }

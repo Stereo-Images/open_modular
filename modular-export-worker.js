@@ -1,6 +1,6 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-53");
+importScripts("modular-core.js?v=modular-54");
 self.onmessage = ({ data }) => {
   try {
     // Historical handoffs reserve a closing minute; blocks reserve the final room tail.
@@ -42,7 +42,7 @@ self.onmessage = ({ data }) => {
     const included = events.filter(e => e.at <= 1800);
     if(steady || seededTempo || kit808 || responsive || groove || dynamic || straight || faster || separate || structured || harmonic || dub || moving || reference || warm) included.sort((a,b)=>a.at-b.at||a.id-b.id);
     const origin = included[0].at;
-    const score = { format: "open-modular", version: warm ? 43 : reference ? 41 : moving ? 40 : dub ? 39 : harmonic ? 38 : structured ? 37 : separate ? 36 : faster ? 35 : straight ? 34 : dynamic ? 33 : groove ? 32 : responsive ? 31 : kit808 ? 30 : seededTempo ? 29 : steady ? 28 : luminous ? 27 : rich ? 26 : remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
+    const score = { format: "open-modular", version: warm ? 44 : reference ? 41 : moving ? 40 : dub ? 39 : harmonic ? 38 : structured ? 37 : separate ? 36 : faster ? 35 : straight ? 34 : dynamic ? 33 : groove ? 32 : responsive ? 31 : kit808 ? 30 : seededTempo ? 29 : steady ? 28 : luminous ? 27 : rich ? 26 : remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
       ...((dub || moving || reference || warm) ? { masterBpm: ensemble.masterBpm } : {}),
       events: included.map(({ at, ...event }) => ({ ...event, time: at - origin })) };
     self.postMessage({ score: OpenModular.validateScore(score) });

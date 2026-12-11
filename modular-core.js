@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 43;
+  const VERSION = 44;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -3313,7 +3313,7 @@
       return result;
     }
     exportRecipe() { return { ...super.exportRecipe(), planner: 'warm-study' }; }
-    snapshot(now) { return { ...super.snapshot(now), version: 43 }; }
+    snapshot(now) { return { ...super.snapshot(now), version: 44 }; }
   }
 
   class GranularLeadOrganEnsemble extends ScaleLeadOrganEnsemble {
@@ -3383,7 +3383,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if ([41, 42, 43].includes(input?.version)) {
+    if ([41, 42, 43, 44].includes(input?.version)) {
       const clean = validateScore({ ...input, version: input.version >= 42 ? 37 : 36 });
       return { ...clean, version: input.version, events: clean.events.map((event, index) => {
         const m = input.events[index].spectralMotion;

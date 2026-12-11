@@ -2163,7 +2163,7 @@ test('reference bell and organ playback keeps legacy voices with wet-only room m
 
 test('warm study bell and organ playback keeps legacy voices with wet-only room motion',async()=>{
  const score=require('./fixtures/warm-score.cjs')(),live=modularAudioHarness(),offline=modularAudioHarness();
- await live.sandbox.OpenModularAudio.start(42,43);
+ await live.sandbox.OpenModularAudio.start(42,44);
  for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:e.time+2.5}));}
  const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
  for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
@@ -2188,4 +2188,19 @@ test('format-43 kick has deeper filtered body and a short clear transient withou
  else assert.equal(ctx.nodes.filter(n=>n.kind==='oscillator'&&n.startTime===1).length,6);
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  }
+});
+
+test('format-44 kick gains body and attack while saved format 43 keeps its level',async()=>{
+ const peaks=[];
+ for(const version of [43,44]){
+ const h=modularAudioHarness(),score={format:'open-modular',version,seed:42,tone:121,events:[{time:1,seed:81,performer:'d',spectralMotion:{seed:42,clock:0,level:0,target:1},notes:[{kind:'kick',bpm:120,duration:.42,velocity:.58,open:false,choke:.012,pan:0,cutoff:360}]}]};
+ const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+ const body=ctx.nodes.find(n=>n.kind==='oscillator'&&n.frequency.events.some(e=>e[0]==='set'&&e[1]===150)),amp=body.connections[0].connections[0];
+ const peak=amp.gain.events.find(e=>e[0]==='ramp'&&e[2]===1.0015)[1];peaks.push(peak);
+ assert.equal(amp.gain.events.some(e=>e[0]==='exp'&&e[2]===1.05&&e[1]===peak*.6),version===44);
+ const strike=ctx.nodes.find(n=>n.kind==='oscillator'&&n.frequency.events.some(e=>e[0]==='set'&&e[1]===800));
+ assert.ok(Math.abs(strike.stopTime-(version===44?1.015:1.012))<1e-10);
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ }
+ assert.ok(Math.abs(peaks[1]/peaks[0]-10**(4/20))<1e-12);
 });
