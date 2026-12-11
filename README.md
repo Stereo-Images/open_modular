@@ -20,60 +20,59 @@ Open Modular develops separately from [Open](https://github.com/Stereo-Images/op
 
 The other windows contribute individual pitched voices without making duplicate audio outputs. They do not need separate Play clicks. Adding a window during playback adds its voice at an upcoming chord boundary. Closing a window other than the audio window removes its voice from future entries; any already scheduled notes and reverb finish. Closing or suspending the audio window stops the ensemble. Press Play in a remaining window to start a new performance; save the score first to keep the previous one.
 
-New windows inherit the **Short, Long, or Infinite setting** of the window that started the performance. The room remembers that choice for later windows until every player is closed. You can still choose different individual lengths while stopped; those choices remain in effect on the next Play. Inheriting a setting does not synchronize end times: a new finite voice starts its own duration when it joins.
+New windows inherit the **Short or Long setting** of the window that started the performance. The room remembers that choice for later windows until every player is closed. You can still choose different individual lengths while stopped; those choices remain in effect on the next Play. Inheriting a setting does not synchronize end times: a new finite voice starts its own duration when it joins.
 
 Up to eight melodic windows plus one drummer can participate. Up to four upper voices sound together: **one lead bell and up to three organ notes**, with additional windows taking turns. The bell remains above the organ, and the lead moves between windows at chord boundaries while each keeps its stereo position and seeded identity. One window supplies one pitched bell voice; two play bell and organ with automatic bass. Four windows supply the full arrangement. Occasional thinner passages reduce the weight. Bass remains automatic. Percussion requires the separate drummer window; adding it does not replace a pitched voice. It listens for intermittent harmonic entries rather than starting a continuous beat. Close the drummer window to remove its kit and delay tails without stopping the melodic players.
 
 Use the same desktop browser, browser profile, and website for all windows. The root tuning is **110–200 Hz** in 1 Hz steps, default **121 Hz**. Use `?room=name` on the launcher for a separate ensemble. This coordinates windows on one computer, not over a network. Desktop shared-worker support and an HTTP(S) page are required.
 
-**Performance length is separate from phrase length.** Short supplies about 90 seconds of entries, Long chooses 10–30 minutes, and Infinite continues until stopped. Individual finite voices finish at a shared boundary near their target; their last sounds and room tails finish naturally. Chord blocks last 1–7 seconds and retain their original free timing; the drums use a steady grid within each passage, at 110–130 BPM. After an update, save the score and reopen all windows to use the same version.
+**Performance length is separate from phrase length.** Short chooses a seeded 180–240 seconds of entries (3–4 minutes); Long chooses 10–30 minutes. Both finish naturally, followed by the final room decay. Infinite is no longer available for new performances. Individual finite voices finish at a shared boundary near their target; their last sounds and room tails finish naturally. Chord blocks last 1–7 seconds and retain their original free timing; the drums use a steady grid within each passage, at 110–130 BPM. After an update, save the score and reopen all windows to use the same version.
 
 ## Chords and texture
 
-The original format-23 four-window bell and organ notes, timing, and timbres are preserved. Selected bass entries arrive 1.2 seconds later on contrasting IVmaj9 or vi7 roots, only when every held upper note fits the new chord without a minor-ninth or tritone clash. The single bell keeps its **5 ms attack**, evolving FM envelope, short scale runs, and a hard limit of **four consecutive strikes on the same pitch**. Its dry notes do not overlap; their room tails may linger.
+The approved four-window harmonic palette and per-strike synthesis remain the foundation. Format 37 adds planned thinning and remembered figures to the note arrangement. Selected bass entries arrive 1.2 seconds later on contrasting IVmaj9 or vi7 roots, only when every held upper note fits the new chord without a minor-ninth or tritone clash. The single bell keeps its **5 ms attack**, evolving FM envelope, short scale runs, and a hard limit of **four consecutive strikes on the same pitch**. Its dry notes do not overlap; their room tails may linger.
 
 The palette includes major/minor ninths, sixth/ninth chords, and suspended ninths. Each supporting organ note has an independent oscillator bank, envelope, stereo position, high-pass filter, slow flange, partially wet filter movement, and airy reverb send. Attacks vary between **220–400 ms**, followed by the original hold and **450 ms** release. Organ levels stay beneath the bell.
 
-Current tuning removes triplet flurries: ornaments use only straight or lightly swung sixteenths. The hi-hat high-pass is now **8.5 kHz** (Q 0.6), and the shared reverb return high-pass is **180 Hz**. The dry bells, organ and bass retain their existing processing. A shared drum bus adds gentle saturation (`tanh(1.4x)/1.4`, 2× oversampling) followed by compression: **−24 dB threshold, 1.5:1 ratio, 12 dB knee, 15 ms attack, 120 ms release**, with a **0.63 output trim (about −4 dB)** to offset the native compressor’s internal gain compensation. Earlier saved scores retain their original processing. The historical rhythm details below describe format 33; new format-34 performances replace its triplets with sixteenths.
+## Form and drummer
 
-The kit stays in **4/4**, with one **110–130 BPM** clock per drum window. Harmony never speeds up or slows down a running window. At the entrance, the conductor reads the actual harmony, bell register and brightness, and bass register, then chooses a seeded integer tempo from this table:
+All new seeds use **format 37**, including Short and Long. Long uses seven sections; Short uses a simpler four-part form. Boundaries vary by ±1 percentage point with the seed and take effect at nearby bell/bass cues, rather than interrupting a phrase arbitrarily.
 
-| Harmony and register at entry | Tempo band |
-| --- | --- |
-| Settled I/IV color, bell below 330 Hz and bass at or below 75 Hz | 110–114 BPM |
-| Other settled I/IV color | 115–121 BPM |
-| Unsettled color, bell at least 330 Hz and brightness at least 0.55 | 124–130 BPM |
-| Other minor, suspended, or moving color | 118–126 BPM |
+| Long section | Approximate share | At ten minutes |
+| --- | --- | --- |
+| Opening | 0–15% | 0:00–1:30 |
+| First groove | 15–35% | 1:30–3:30 |
+| Open space | 35–45% | 3:30–4:30 |
+| Main groove | 45–70% | 4:30–7:00 |
+| Recollection | 70–80% | 7:00–8:00 |
+| Groove return | 80–92.5% | 8:00–9:15 |
+| Coda | 92.5–100% | 9:15–10:00 |
 
-When the band allows it, the next window differs from the previous one by at least 4 BPM. The same performance seed and players reproduce these decisions. The next **bar**, rather than the audio clock, responds to harmony within a window:
+**Short** uses four sections across its seeded 3–4 minute duration. At the 3:30 midpoint example: opening 0:00–0:35, one sustained groove 0:35–2:20, bare bells/organ 2:20–2:55, then a remembered, drum-free coda 2:55–3:30. One extra ghost upbeat appears halfway through its groove; it has no second drum entrance or tempo change. All timings are approximate and followed by the full room decay.
 
-| Harmonic color | Kick and hat behavior | Base flurry chance | Base upbeat-accent chance |
-| --- | --- | --- | --- |
-| Imaj9, IVmaj9, I6/9, IV6/9 | Half-time kicks on beats 1 and 3 in 65% of bars; otherwise all four beats. Hats favor two widely spaced upbeats and quiet ghosts. | 8% | 12% |
-| ii9, vi9, vi7 | Quarter-note kicks, more offbeat hats, and occasional gaps inside the bar. | 42% | 32% |
-| V9sus4 | Quarter-note kicks, more sixteenth/triplet flurries and brief open hats. | 60% | 42% |
+The form uses the longest initial melodic player's target. Short players share the ensemble seed's 180–240 second duration; the number of windows does not bias that choice toward four minutes. Adding/removing the drummer does not restart the form. The pitched sections also work without a drummer.
 
-The color classifier also recognizes borrowed-root labels, but this update adds no borrowed chords to the approved four-window harmony. Flurries alternate between 2–4 sixteenths and three triplets. Triplets, open-hat barks and their choke follow-ups stay exactly on the grid. Other sixteenth ornaments retain seeded 56–59% swing; ghost timing can vary by at most ±4 ms. Coincident hat hits merge into one strike, and a closed choke wins over an open bark.
+The opening captures four bell pitches (two in Short) with their supporting voicings. Long recollection, groove return, and coda recall that figure; Short recalls it in its coda using fresh per-strike synthesis. Compatible contrasting IVmaj9, vi9, Imaj9, or ii9 roots may support the remembered upper notes; if none fits, the original support remains. Open space and recollection retain at most one organ voice and omit new bass entries. The coda sheds the remaining organ after its recall, leaving the bell and existing room tails. Short reserves its final sixth (about 30–40 seconds) for the two-note recall and thinning accompaniment.
 
-Kick dynamics use the familiar beat weights [0.58, 0.50, 0.54, 0.50], a 0.94–1.06 shared bar touch, and a 0.88–1.12 per-hit touch. A nearby accented hat adds a 4% kick lift. Window gains apply afterward; final velocity is bounded to 0.38–0.80. This gives the kick and hats a shared accent pattern while every kick remains on an exact quarter-note position. The phone-friendly muffled sound is unchanged: a 150→58 Hz pitch sweep over 12 ms, settling at 48 Hz by 45 ms, through a 360 Hz low-pass (Q 0.5). The 420 ms envelope has a 1.5 ms attack and level 0.112 × velocity. Harmonics 2–6 have relative gains 0.28, 0.08, 0.20, 0.14, and 0.10 and share that sweep, filter and envelope. The 192–288 Hz body helps the kick carry on small speakers.
+Each seed creates a **four-bar hat motif**. Its defining offbeat accents recur every four bars and return in the later drum passages. Every eight bars, one optional ghost-note edit responds to harmonic color: 35% probability over settled harmony, 70% over other colors. The main passage adds one ghost upbeat after 30% of its span, then raises hat accent gain from 2.5× to 2.9× after 65%. These are separate changes; the kick is not boosted.
 
-Closed and open hats share six square oscillators at 205, 304, 370, 523, 541, and 800 Hz, a 10 kHz band-pass (Q 0.65), and an 8.5 kHz high-pass (Q 0.6). These native Web Audio approximations use no samples; the kit contains only kick, closed hat and open hat. Ghost velocity remains 0.18–0.28 with a 10 kHz low-pass; accents use 0.75–0.95 with a 12 kHz low-pass and the window gains below. Closed hats last 40–75 ms. Open barks last 200 ms, followed a sixteenth later by a closed hat that chokes them over 12 ms. Open probability among accents is 12% on settled harmony, 34% on other harmony, or 46% during an unsettled Lift passage. Non-upbeat accents use 35% of the upbeat probability.
+The kit stays in **4/4 at 110–130 BPM**. First groove and reprise share the seed's tempo. The main groove shifts by six BPM within that range, after the bare-bell gap. The clock is fixed inside every passage; harmony affects ornament density, never running tempo. Kick beats are normally 1, 2, 3, and 4, with a 25% chance of omitting beat 1 in the final bar of each eight-bar phrase. Hit velocities vary gently around [0.58, 0.50, 0.54, 0.50]. There are no triplets.
 
-The kick is dry. Hats use a 5% reflection at 29 ms, low-passed at 5.5 kHz, plus dotted-eighth ping-pong echoes: 0.75 beat per crossing, 24% first return, 38% level retained per repeat, stereo positions −0.6/+0.6, and an 8 kHz low-pass on every pass. Eight cascaded repeats reproduce this feedback decay with a final 25 ms fade. The graph has no feedback cycle, preserving repeat timing in offline exports. Every echo follows its own window BPM; the silent gap clears the tails before a new tempo starts. Neither drum voice uses the large bell convolver.
+Drum entrances prefer a bass arrival and use a bell when no bass is available. The first groove cuts on the bright exposed bell that begins Open space, with a 5 ms anti-click ramp that also clears every delay return. The main passage tapers across its last four bars before stopping at a bell cue. In the Long coda, the kick withdraws first; hats continue for up to eight bars (or 3.5% of the form, whichever is shorter) before leaving the ending to the bells.
 
-Drum windows begin exactly on a bass arrival, first eligible after 1:46 in Long/Infinite or 0:14 in Short. Solo performances use a bell arrival. A seeded 80–120 second silence must pass before the next entrance. Most windows last 24 bars (25 at the fastest tempos to retain at least 45 seconds; 18 in Short); the cut window has up to 90 seconds to find its exit. The four characters repeat over longer performances:
+**Rare snare accents:** one opportunity in every eight bars, with a 48% chance of a hit. Of those hits, 88% land offbeat (beat offsets 0.5, 1.75, 2.5, or 3.5); 12% land on beat 2 or 4. Velocity is 0.28–0.42 and duration 130–180 ms. The synthesized sound combines seeded noise high-passed at 900 Hz with sine bodies at 180/330 Hz, low-passed together at 4.5 kHz. Its peak envelope is 0.025 × velocity. It has no hat echoes or bell-room send, and follows the shared drummer level. Short pieces may have no snare.
 
-| Window | Hat accent gain | Activity change from harmonic baseline | Kick gain |
-| --- | --- | --- | --- |
-| Opening | 2.5× | Baseline | 1.00× |
-| Gather and cut, first 40 seconds | 2.2× | Flurry probability −12 percentage points; accent probability −6 points; wider gaps | 0.94× |
-| Gather and cut, after 40 seconds | 2.9× | Flurry probability +10 points; accent probability +12 points; hold activity until the cut | 1.00× |
-| Lift | 3.5× | Flurry probability +12 points; accent probability +10 points | 1.12× |
-| Return | 2.4× | Flurry probability −12 points; accent probability −6 points; wider gaps | 1.00× |
+## Drum sound and mix
 
-Flurry probability is bounded to 0–75%. The cut window does not taper before its exit: after 45 seconds it prefers a bright bell (brightness ≥0.5) in a bass-free block with at most one slow organ voice. After 75 seconds any bright bell is eligible as a fallback. A 5 ms anti-click ramp cuts the kick, hats and **all eight echo returns** exactly on that bell strike. The pitched instruments and their room tails continue. Other windows let their final hits and echoes decay naturally. Finite performances reserve at least 20 seconds after the last drum bar, and Long/Infinite omit a new window if fewer than 45 seconds would fit.
+The muffled kick retains its 150→58 Hz pitch sweep over 12 ms, settling at 48 Hz by 45 ms, through a **360 Hz low-pass** (Q 0.5). Its 420 ms envelope has a 1.5 ms attack and level 0.112 × velocity. Harmonics 2–6 use gains 0.28, 0.08, 0.20, 0.14, and 0.10 to retain low-mid presence on small speakers.
 
-All drums share one conductor and output. Their independent random streams and read-only harmonic cues leave the bell, organ and bass notes, timing, and timbres unchanged. Earlier saved scores and recipes retain their previous drum arrangements and sound.
+Closed/open hats use six square oscillators at 205, 304, 370, 523, 541, and 800 Hz, a **10 kHz band-pass** (Q 0.65), and **8.5 kHz high-pass** (Q 0.6). Ghosts use velocities 0.18–0.26; signature accents use 0.78–0.92. Closed hats last 50 ms; open hats last 200 ms and choke on the following closed hit over **12 ms**. Straight/lightly swung sixteenths preserve the fixed grid.
+
+Hats retain the 5% reflection at 29 ms, low-passed at 5.5 kHz, plus dotted-eighth ping-pong echoes: **0.75 beat** per crossing, **24%** first return, **38%** retained per repeat, stereo −0.6/+0.6, and an 8 kHz low-pass per pass. Eight acyclic cascaded repeats preserve offline reproducibility. Every repeat follows its window BPM. Kick and snare stay dry.
+
+The shared drum bus keeps gentle saturation (`tanh(1.4x)/1.4`, 2× oversampling) and compression: **−24 dB threshold, 1.5:1 ratio, 12 dB knee, 15 ms attack, 120 ms release**, with a **0.63 output trim** to offset native compressor gain compensation. The bell/organ reverb return high-pass remains **180 Hz**. The separate drummer's 0–100% control scales the complete kit and hat echoes after compression, smoothed over 20 ms; 100% adds no boost to the existing mix.
+
+All synthesis is native Web Audio. Historical scores and recipes retain their original arrangements and processing.
 
 The organ avoids doubled upper pitch classes and semitone clusters and stays beneath the moving melody. Quiet supporting voices may form whole-tone seconds. Reverberation can overlap a new harmony, and FM overtones can produce beating and tension.
 
@@ -93,7 +92,7 @@ Open **Keep a performance** in any player:
 
 Keep the **JSON** to reproduce a performance. An ensemble seed alone does not describe live membership changes. Phrase timing, harmony, texture choices, individual bell gestures, and production use dedicated seeded streams. FM variation does not consume the chord-selection stream.
 
-Full exports produce 16-bit stereo WAV at 44.1 kHz. Infinite export generates about 29½ minutes of entries, then the full final room tail, for roughly 30 minutes total. Long targets exceeding that entry limit are capped for export. Rendering finishes the complete room before removing only final padding below −80 dBFS, retaining two seconds beyond the last above-threshold sample and at least two seconds beyond the dry notes. Interior gaps are never trimmed. Format-25 and newer exports schedule in small batches when the browser supports offline suspension, disconnecting finished voices while keeping one continuous room and modulation clock. Browsers without that API schedule the complete score upfront. The complete audio buffer is still required, so long exports need substantial memory.
+Full exports produce 16-bit stereo WAV at 44.1 kHz. Long exports cap entries at about 29½ minutes, then retain the full final room tail. Short exports use the same seeded 3–4 minute target as live playback. Historical saved scores remain replayable, including captures originally made with Infinite. Rendering finishes the complete room before removing only final padding below −80 dBFS, retaining two seconds beyond the last above-threshold sample and at least two seconds beyond the dry notes. Interior gaps are never trimmed. Format-25 and newer exports schedule in small batches when the browser supports offline suspension, disconnecting finished voices while keeping one continuous room and modulation clock. Browsers without that API schedule the complete score upfront. The complete audio buffer is still required, so long exports need substantial memory.
 
 New performances use **score format 32**; the project remains **v0.1.0**. Saved formats 1–18, 22, 23, 24, 25, 26, 27, 28, 29, 30, and 31 retain their recorded pitches, timing, envelopes, and rendering behavior, including granular passages in saved format-24 scores. Historical chord-block, initial bell-and-organ, format-23 melodic, format-25 phrase, granular, and handoff recipes retain their planners; the latter is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
 
@@ -130,6 +129,6 @@ Format 32 brings the kick forward, adds bounded stereo feedback delay to the hat
 
 ### Separate drummer and exports
 
-New performances use score format 36. The drummer follows the same seeded 110–130 BPM windows, fixed tempo within each passage, and harmonic density rules. Its level is smoothed over 20 ms after the drum compressor, including the hi-hat delay returns. 100% preserves the previous mix; it adds no extra boost. The common audio host still renders every part to keep the ensemble synchronized.
+New performances use score format 37. The optional drummer follows the structured passages described above, with seeded 110–130 BPM clocks fixed within each passage. Its level is smoothed over 20 ms after the drum compressor, including the hi-hat delay returns. 100% preserves the previous mix; it adds no extra boost. The common audio host still renders every part to keep the ensemble synchronized.
 
 Saved ensemble scores retain drummer participation and level changes as heard. Full-performance WAV generation creates a complete arrangement for the participating group at its current drummer level (or the last group when stopped). Without a drummer, new exports contain only the pitched ensemble. Historical scores retain their original embedded kit.

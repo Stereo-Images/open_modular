@@ -18,9 +18,8 @@
         <div class="form-group">
           <label for="modularLength">Performance length</label>
           <select id="modularLength" aria-describedby="modularLengthHelp">
-            <option value="short">Short</option>
+            <option value="short" selected>Short</option>
             <option value="long">Long</option>
-            <option value="infinite" selected>Infinite</option>
           </select>
           <p id="modularLengthHelp" class="revisit-help">New windows follow the active length setting. Change individual lengths while stopped.</p>
         </div>
@@ -49,7 +48,7 @@
     <details class="revisit modular-scores">
       <summary>Keep a performance</summary>
       <div class="revisit-content">
-        <p class="revisit-help">Save the ensemble’s last 30 minutes of played notes, including every voice and drummer level changes. Full performance export generates a fresh complete arrangement for the currently participating group, including the drummer at its current level: Short about 90 seconds, Long 10–30 minutes, Infinite about 30 minutes including full tails. Saved scores keep every voice, FM envelope, stereo position, and full reverb tail.</p>
+        <p class="revisit-help">Save the ensemble’s last 30 minutes of played notes, including every voice and drummer level changes. Full performance export generates a fresh complete arrangement for the currently participating group, including the drummer at its current level: Short 3–4 minutes, Long 10–30 minutes, followed by the full room decay. Saved scores keep every voice, FM envelope, stereo position, and full reverb tail.</p>
         <button id="saveScore" type="button" class="btn" disabled>Save ensemble score</button>
         <button id="exportEnsemble" type="button" class="btn" disabled>Generate full performance WAV</button>
         <label for="loadScore">Load an ensemble score</label>
@@ -61,13 +60,13 @@
         <p id="replayStatus" class="revisit-help" role="status" aria-live="polite"></p>
       </div>
     </details>
-    <p class="modular-help revisit-help">Use the same desktop browser and website for every window. Up to eight melodic players take turns as one lead bell and up to three organ voices, with automatic bass. Scale phrases move over changing harmony, with occasional thinner passages and an optional separate drummer for intermittent kick and hi-hats. Stop ends the whole ensemble.</p>
+    <p class="modular-help revisit-help">Use the same desktop browser and website for every window. Up to eight melodic players take turns as one lead bell and up to three organ voices, with automatic bass. Scale phrases move over changing harmony, with occasional thinner passages and an optional separate drummer for intermittent kick, hi-hats, and rare snare accents. Stop ends the whole ensemble.</p>
     <nav class="modular-nav" aria-label="Player navigation"><a id="openPage" href="index.html">Open page</a></nav>
     <div id="playerStatus" class="sr-only" aria-live="polite"></div>
     <footer id="credits"><div>By Aaron Koppel</div><div>Stereo Images, 2026</div></footer>
   </main>
-  <script src="modular-core.js?v=modular-46"></script>
-  <script src="player.js?v=modular-46"></script>
-  <script src="modular-ui.js?v=modular-46"></script>
+  <script src="modular-core.js?v=modular-47"></script>
+  <script src="player.js?v=modular-47"></script>
+  <script src="modular-ui.js?v=modular-47"></script>
 </body>
 </html>

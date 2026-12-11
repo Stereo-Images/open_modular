@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 36;
+  const VERSION = 37;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -2518,6 +2518,193 @@
     }
   }
 
+  // A seeded long-form arrangement. Historical planners remain replayable.
+  class StructuredEnsemble extends DrummerEnsemble {
+    constructor(options){
+      super(options);this.form=null;this.formLog=[];this.openingFigure=[];this.recalled=new Set();
+      this.usedDrumSections=new Set();this.returnIndex=0;this.returnKey=null;
+      const rng=random(this.seed^0x4D4F5446);
+      this.grooveMotif=Array.from({length:4},(_,bar)=>{
+        const accent=bar%2?2.5:.5;
+        return [.5,2.5,...(rng()<.6?[3.5]:[])].map(step=>({step,accent:step===accent,
+          open:bar===3&&step===accent,velocity:step===accent?.78+rng()*.14:.18+rng()*.08}));
+      });
+    }
+    join(id,options){
+      if(this.hasParticipant(id))return;
+      if(!['short','long'].includes(options.length))throw Error('Choose Short or Long.');
+      super.join(id,options);
+      const member=this.members.get(id);
+      if(member&&options.length==='short'){
+        const duration=180+Math.floor(random(this.seed^0x53484F52)()*61);
+        member.deadline=Math.min(Math.max(this.origin,options.now)+duration,this.performanceDeadline);
+      }
+    }
+    ensureForm(){
+      if(this.form)return;
+      const members=[...this.members.values()];
+      const rng=random(this.seed^0x464F524D);
+      const duration=Math.max(30,...members.map(m=>m.deadline-this.origin));
+      const short=members.every(m=>m.length==='short');
+      const edges=[0,...(short?[1/6,2/3,5/6]:[.15,.35,.45,.7,.8,.925]).map(v=>v+(rng()-.5)*.02),1];
+      this.form={duration,short,edges,phases:short?[0,1,2,6]:[0,1,2,3,4,5,6]};
+    }
+    sectionAt(at){
+      this.ensureForm();const f=this.form,cycle=0,base=this.origin;
+      const progress=(at-base)/f.duration;
+      let segment=f.edges.findIndex((edge,i)=>i>0&&progress<edge)-1;
+      if(segment<0)segment=f.phases.length-1;
+      const index=f.phases[segment];
+      return {index,cycle,key:`${cycle}:${index}`,name:['Opening','First groove','Open space','Main groove','Recollection','Groove return','Coda'][index],
+        start:base+f.edges[segment]*f.duration,end:base+f.edges[segment+1]*f.duration};
+    }
+    makeBlock(at){
+      const section=this.sectionAt(at),previousRepeats=this.repeatCount;
+      let events=super.makeBlock(at);const bell=events.find(e=>e.notes[0].kind==='bell');
+      if(!bell)return events;
+      if(this.formLog.at(-1)?.key!==section.key)this.formLog.push({...section,actualStart:at});
+      const organs=events.filter(e=>e.notes[0].kind==='organ').sort((a,b)=>a.notes[0].freq-b.notes[0].freq);
+      const bass=events.find(e=>e.notes[0].kind==='bass');
+      const figureLength=this.form.short?2:4;
+      if(this.openingFigure.length<figureLength)this.openingFigure.push({
+        freq:bell.notes[0].freq,organs:organs.map(e=>e.notes[0].freq),bass:bass?.notes[0].freq,
+        harmony:bell.harmony,chordTones:[...bell.chordTones]});
+      const recall=[4,5,6].includes(section.index)&&this.openingFigure.length===figureLength;
+      if(recall&&!this.recalled.has(section.key)){
+        if(this.returnKey!==section.key){this.returnKey=section.key;this.returnIndex=0;}
+        const remembered=this.openingFigure[this.returnIndex];
+        const last=this.melodyHistory.at(-2),semi=Math.round(12*Math.log2(remembered.freq/this.tone));
+        // Never turn a remembered figure into five repeated strikes.
+        if(!(last===semi&&previousRepeats>=4)){
+          bell.notes[0].freq=remembered.freq;bell.recollection=this.returnIndex;
+          const kept=organs.slice(0,remembered.organs.length);
+          events=events.filter(e=>e.notes[0].kind!=='organ'||kept.includes(e));
+          kept.forEach((e,i)=>e.notes[0].freq=remembered.organs[i]);
+          const upper=[remembered.freq,...kept.map(e=>e.notes[0].freq)].map(f=>pc(Math.round(12*Math.log2(f/this.tone))));
+          const oldRoot=remembered.bass===undefined?null:pc(Math.round(12*Math.log2(remembered.bass/this.tone)));
+          const pivot=BLOCK_CHORDS.filter(c=>['IVmaj9','vi9','Imaj9','ii9'].includes(c.name))
+            .find(c=>c.tones[0]!==oldRoot&&upper.every(n=>c.tones.includes(n)));
+          const harmony=pivot?.name??remembered.harmony;
+          if(bass){
+            if(pivot){let n=pivot.tones[0]-36;while(this.tone*2**(n/12)<BASS_FLOOR)n+=12;
+              bass.notes[0].freq=this.tone*2**(n/12);bass.motion='remembered-common-tone';}
+            else if(remembered.bass)bass.notes[0].freq=remembered.bass;
+            else events=events.filter(e=>e!==bass);
+          }
+          for(const e of events){e.harmony=harmony;e.chordTones=pivot?[...pivot.tones]:[...remembered.chordTones];}
+          this.melodyHistory[this.melodyHistory.length-1]=semi;
+          this.repeatCount=last===semi?previousRepeats+1:1;
+          for(const e of [bell,...kept])this.soundingPitches.set(e.performer,Math.round(12*Math.log2(e.notes[0].freq/this.tone)));
+          this.returnIndex++;if(this.returnIndex===figureLength)this.recalled.add(section.key);
+        }
+      }
+      // The rests belong to the whole ensemble, even when no drummer is open.
+      const thin=[2,4,6].includes(section.index),intro=section.index===0;
+      if(thin||intro){
+        const allowed=thin?(section.index===6&&this.recalled.has(section.key)?0:1):at<section.start+(section.end-section.start)*.5?0:2;
+        let count=0;events=events.filter(e=>e.notes[0].kind==='organ'?count++<allowed:e.notes[0].kind!=='bass'||!thin);
+      }
+      if(section.index===2&&this.formLog.at(-1).actualStart===at){
+        bell.notes[0].production.brightness=Math.max(.62,bell.notes[0].production.brightness);
+        bell.notes[0].envelope=blockEnvelope(bell.seed,bell.notes[0].duration,false);
+      }
+      for(const e of events){e.formSection=section.index;e.formCycle=section.cycle;}
+      // Let drum density read the voicing that actually sounds after a recall.
+      for(const cue of this.harmonicCues)if(cue.at>=at){cue.harmony=bell.harmony;cue.frequency=bell.notes[0].freq;}
+      return events;
+    }
+    startFormWindow(cue,section,deadline){
+      const bpm=section.index===3?clamp(this.kitBpm+(this.kitBpm<=120?6:-6),110,130):this.kitBpm;
+      const end=Math.min(deadline-1,section.end+(section.index===5?Math.min(8*240/bpm,this.form.duration*.035):7));
+      if(end-cue.at<240/bpm)return;
+      const w={index:this.drumWindows.length,key:section.key,section:section.index,cycle:section.cycle,
+        start:cue.at,end,nominalEnd:section.end,bar:0,bars:Math.ceil((end-cue.at)/(240/bpm)),bpm,
+        profile:{name:section.index===3?'lift':section.index===5?'return':'opening'},
+        cueId:cue.id,cueKind:cue.notes[0].kind,barPlans:[],exit:'bars',kickEnd:section.end};
+      this.drumWindow=w;this.drumWindows.push(w);this.lastKitBpm=bpm;this.usedDrumSections.add(section.key);
+    }
+    planDrumBar(w){
+      const bar=w.bar,beat=60/w.bpm,at=w.start+bar*4*beat,owner=this.drummer.id;
+      const color=kitHarmonicColor(this.drumHarmonyAt(at).harmony);
+      const variation=Math.floor(bar/8),rng=random(this.seed^Math.imul(w.cycle+1,0x53454354)^Math.imul(variation+1,0x56415249));
+      const touch=random(this.seed^Math.imul(w.index+1,0x544F5543)^Math.imul(bar+1,0x42415253));
+      const motif=this.grooveMotif[bar%4],hats=motif.map(h=>({...h}));
+      const progress=(at-w.start)/Math.max(1,w.nominalEnd-w.start);
+      const develop=(w.section===3&&progress>.3)||(this.form.short&&progress>.5),full=w.section===3&&progress>.65;
+      if(develop)hats.push({step:1.5,accent:false,open:false,velocity:.22});
+      // One ghost-note edit per eight-bar phrase; anchor accents never move.
+      if(bar%8===6&&rng()< (color==='settled'?.35:.7))hats.push({step:2.75,accent:false,open:false,velocity:.2});
+      const windowGain=w.section===3?clamp((w.nominalEnd-at)/(4*240/w.bpm),.05,1):1;
+      const add=(time,note)=>{if(time<w.end)this.kitPending.push({id:++this.kitSequence,at:time,seed:Math.floor(touch()*4294967296),performer:owner,
+        notes:[{bpm:w.bpm,choke:.012,windowGain,...note}]});};
+      const kickSteps=[0,1,2,3].filter(step=>!(bar%8===7&&step===0&&rng()<.25));
+      for(const step of kickSteps)if(at+step*beat<w.kickEnd)add(at+step*beat,{kind:'kick',duration:.42,
+        velocity:clamp([.58,.5,.54,.5][step]*(.94+touch()*.12),.38,.8),open:false,pan:0,cutoff:360});
+      // Sparse punctuation: at most one snare per eight bars, 88% offbeat.
+      const snareRng=random(this.seed^Math.imul(w.index+1,0x534E4152)^Math.imul(variation+1,0x534E4150));
+      if(bar%8===5&&at<w.nominalEnd&&snareRng()<.48){
+        const offbeat=snareRng()<.88,choices=offbeat?[.5,1.75,2.5,3.5]:[1,3];
+        const step=choices[Math.floor(snareRng()*choices.length)];
+        add(at+step*beat,{kind:'snare',duration:.13+snareRng()*.05,velocity:.28+snareRng()*.14,
+          open:false,pan:-.12,cutoff:4500});
+      }
+      const closes=[];
+      for(const h of hats){
+        const open=h.open&&(w.section!==1||bar>=4),accentGain=h.accent?(full?2.9:2.5):1;
+        const swing=Number.isInteger(h.step*2)?0:(this.hatSwing-.5)*beat*.5;
+        add(at+h.step*beat+swing,{kind:'hat',duration:open?.2:.05,velocity:h.velocity,accentGain,open,pan:.2,cutoff:h.accent?12000:10000});
+        if(open)closes.push(h.step+.25);
+      }
+      for(const step of closes)if(step<4&&!hats.some(h=>h.step===step))add(at+step*beat,{kind:'hat',duration:.05,velocity:.2,accentGain:1,open:false,pan:.2,cutoff:10000});
+      w.barPlans.push({at,bar,motif:bar%4,variation,color,kickSteps,anchors:motif.filter(h=>h.accent).map(h=>h.step),triplet:false});
+      w.bar++;
+    }
+    plan(now){
+      const result=this.planHarmony(now),horizon=now+1.5;
+      let w=this.drumWindow;
+      const stopWindow=(at,cue)=>{
+        w.end=at;w.exit=cue?'bell':'bars';w.exitCueId=cue?.id;
+        const stop={id:++this.kitSequence,at,seed:0,performer:this.drummer.id,notes:[{kind:'kit-stop',duration:.005}]};
+        result.events.push(stop);this.events.push(stop);w.stopped=true;
+      };
+      if(this.drummer){
+        if(w&&!w.stopped){
+          const cue=result.events.find(e=>e.notes[0].kind==='bell'&&e.at>=w.nominalEnd&&e.at<=w.end);
+          if(cue&&w.section!==5)stopWindow(cue.at,cue);
+          if(w.section===5&&cue&&!w.codaStarted){w.kickEnd=cue.at;w.codaStarted=true;}
+          if(!w.stopped&&w.end<=horizon&&w.end>=now+.03)stopWindow(w.end,null);
+        }
+        if(w&&w.end<now+.01){this.drumWindow=null;w=null;}
+        if(!w){
+          const candidates=result.events.filter(e=>e.notes[0].kind==='bass'||e.notes[0].kind==='bell');
+          // Prefer a bass arrival; solo and intentionally bass-free passages use a bell cue.
+          const entry=candidates.find(e=>e.notes[0].kind==='bass'&&[1,3,5].includes(e.formSection))??candidates.find(e=>[1,3,5].includes(e.formSection));
+          if(entry){const section=this.sectionAt(entry.at);
+            if([1,3,5].includes(section.index)&&!this.usedDrumSections.has(section.key)&&entry.at>=now+.03){
+              const deadline=Math.max(...[...this.members.values()].map(m=>m.deadline));
+              this.startFormWindow(entry,section,deadline);w=this.drumWindow;
+            }
+          }
+        }
+        if(w){
+          const barSeconds=240/w.bpm;
+          w.bar=Math.max(w.bar,Math.floor(Math.max(0,now+.03-w.start)/barSeconds));
+          while(w.bar<w.bars&&w.start+w.bar*barSeconds<=horizon&&w.start+w.bar*barSeconds<w.end)this.planDrumBar(w);
+          this.kitPending=this.kitPending.filter(e=>e.at<w.end&&(e.notes[0].kind!=='kick'||e.at<w.kickEnd));
+        }
+      }
+      const dispatched=this.kitPending.filter(e=>e.at>=now+.03&&e.at<=horizon);
+      this.kitPending=this.kitPending.filter(e=>e.at>horizon);
+      const controls=this.kitControls.filter(e=>e.at<=horizon);this.kitControls=this.kitControls.filter(e=>e.at>horizon);
+      result.events.push(...dispatched,...controls);this.events.push(...dispatched,...controls);
+      result.events.sort((a,b)=>a.at-b.at||a.id-b.id);this.events.sort((a,b)=>a.at-b.at||a.id-b.id);
+      return result;
+    }
+    state(){return {...super.state(),formSection:this.formLog.at(-1)?.name??'Opening'};}
+    exportRecipe(){return {...super.exportRecipe(),planner:'structured-ensemble'};}
+    snapshot(now){return {...super.snapshot(now),version:37};}
+  }
+
   class GranularLeadOrganEnsemble extends ScaleLeadOrganEnsemble {
     constructor(options) {
       super(options);
@@ -2585,7 +2772,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
@@ -2603,6 +2790,10 @@
       const notes = e.notes.map((n, j) => {
         if(input.version>=36&&n?.kind==='kit-level'){if(e.notes.length!==1||n.duration!==.02||!number(n.level,0,1))fail();return {kind:'kit-level',duration:.02,level:n.level};}
         if(input.version>=28&&n?.kind==='kit-stop'){if(e.notes.length!==1||n.duration!==.005)fail();return {kind:'kit-stop',duration:.005};}
+        if(input.version>=37&&n?.kind==='snare'){
+          if(e.notes.length!==1||!number(n.duration,.1,.2)||!number(n.velocity,.15,.5)||n.open!==false||n.choke!==.012||!number(n.pan,-.5,.5)||n.cutoff!==4500||!number(n.bpm,110,130)||!number(n.windowGain??1,.05,1))fail();
+          return {kind:'snare',duration:n.duration,velocity:n.velocity,open:false,choke:.012,pan:n.pan,cutoff:4500,bpm:n.bpm,windowGain:n.windowGain??1};
+        }
         if (input.version >= 27 && ['kick','hat'].includes(n?.kind)) {
           if(e.notes.length!==1 || !number(n.duration,.005,.5) || !number(n.velocity,.15,1) || typeof n.open!=='boolean' || !number(n.choke,.01,.015) || !number(n.pan,-.5,.5) || !number(n.cutoff,n.kind==='kick'?120:6500,n.kind==='kick'?(input.version>=32?360:180):input.version>=28?12000:8500))fail();
           if(n.windowGain!==undefined&&!number(n.windowGain,.05,1))fail();
@@ -2734,7 +2925,7 @@
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone, events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);
