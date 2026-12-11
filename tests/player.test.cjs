@@ -2051,3 +2051,24 @@ test('808 hats share a metallic bank and choke, with a rounded kick and seeded d
  for(const seconds of[30/92,60/92])assert.ok(ctx.nodes.some(n=>n.kind==='delay'&&n.delayTime.value===seconds));
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
 });
+
+test('bounded groove echoes cross stereo sides, follow each tempo and close with the kit',async()=>{
+ const h=modularAudioHarness(),score={format:'open-modular',version:32,seed:42,tone:121,events:[
+ {time:0,seed:81,performer:'w0',notes:[{kind:'hat',bpm:92,duration:.2,velocity:.9,accentGain:2.5,open:true,choke:.012,pan:.2,cutoff:12000}]},
+ {time:1,seed:82,performer:'w0',notes:[{kind:'hat',bpm:101,duration:.05,velocity:.2,accentGain:1,open:false,choke:.012,pan:.2,cutoff:10000}]},
+ {time:1.2,seed:83,performer:'w0',notes:[{kind:'kick',bpm:101,duration:.42,velocity:.58,open:false,choke:.012,pan:0,cutoff:360}]},
+ {time:1.4,seed:0,performer:'w0',notes:[{kind:'kit-stop',duration:.005}]}]};
+ const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+ for(const bpm of[92,101])assert.equal(ctx.nodes.filter(n=>n.kind==='delay'&&Math.abs(n.delayTime.value-45/bpm)<1e-10).length,8);
+ for(let crossing=0;crossing<8;crossing++){
+   const returns=ctx.nodes.filter(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='set'&&e[1]===.24*Math.pow(.38,crossing)));
+   assert.equal(returns.length,2);
+   for(const n of returns){
+     assert.equal(n.connections[0].pan.value,crossing%2?.6:-.6);
+     assert.ok(n.gain.events.some(e=>e[0]==='ramp'&&e[1]===.0001&&Math.abs(e[2]-1.405)<1e-8));
+   }
+ }
+ assert.equal(ctx.nodes.filter(n=>n.kind==='oscillator'&&n.startTime===1.2).length,6);
+ assert.ok(ctx.nodes.some(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='ramp'&&Math.abs(e[1]-.112*.58)<1e-8)));
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+});

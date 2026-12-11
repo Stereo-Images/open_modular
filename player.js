@@ -1541,9 +1541,10 @@
     }
     const nodes=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
     const end=time+note.duration, amp=own(ctx.createGain()), filter=own(ctx.createBiquadFilter());
+    let releaseAt=end+(note.kitDelay?note.kitBeat+.03:.03);
     const pan=own(ctx.createStereoPanner());pan.pan.value=note.pan;
     filter.type='lowpass';filter.frequency.value=note.cutoff;filter.Q.value=.5;
-    const peak=(note.kind==='kick'?(note.kit808?.032:.028):.018)*note.velocity*(note.windowGain??1)*(note.accentGain??1);
+    const peak=(note.kind==='kick'?(note.kitGroove?.112:note.kit808?.032:.028):.018)*note.velocity*(note.windowGain??1)*(note.accentGain??1);
     kitGains.set(ctx,[...(kitGains.get(ctx)||[]).filter(n=>n.end>time),{gain:amp.gain,time,peak,end}]);
     amp.gain.setValueAtTime(.0001,time);amp.gain.linearRampToValueAtTime(peak,time+.0015);
     amp.gain.exponentialRampToValueAtTime(.0001,end);
@@ -1559,6 +1560,18 @@
         osc.frequency.setValueAtTime(76,time);osc.frequency.exponentialRampToValueAtTime(44,time+.035);
       }
       osc.connect(filter);osc.start(time);osc.stop(end);
+      if(note.kitGroove){
+        // Warm upper body makes the pulse audible beyond sub-bass playback.
+        // All partials share the same muffled filter and click-free envelope.
+        for(const [ratio,level] of [[2,.28],[3,.08],[4,.20],[5,.14],[6,.10]]){
+          const body=own(ctx.createOscillator()),gain=own(ctx.createGain());
+          body.type='sine';gain.gain.value=level;
+          body.frequency.setValueAtTime(150*ratio,time);
+          body.frequency.exponentialRampToValueAtTime(58*ratio,time+.012);
+          body.frequency.exponentialRampToValueAtTime(48*ratio,time+.045);
+          body.connect(gain);gain.connect(filter);body.start(time);body.stop(end);
+        }
+      }
     } else {
       let ringing=(openHats.get(ctx)||[]).filter(h=>h.end>time);
       if(!note.open){
@@ -1591,7 +1604,24 @@
       const delay=own(ctx.createDelay(.1)),room=own(ctx.createGain()),lp=own(ctx.createBiquadFilter());
       delay.delayTime.value=.029;room.gain.value=.05;lp.type='lowpass';lp.frequency.value=5500;
       high.connect(delay);delay.connect(lp);lp.connect(room);room.connect(filter);
-      if(note.kitDelay){
+      if(note.kitGroove){
+        // Eight cascaded repeats reproduce a 38% feedback decay. An acyclic
+        // graph avoids browser-dependent cycle ordering in offline renders.
+        const seconds=note.kitBeat*.75;
+        releaseAt=end+seconds*8+.03;
+        const sides=[-.6,.6].map(position=>{
+          const stereo=own(ctx.createStereoPanner());stereo.pan.value=position;stereo.connect(destination);return stereo;
+        });
+        let previous=amp;
+        for(let crossing=0;crossing<8;crossing++){
+          const tap=own(ctx.createDelay(1)),tone=own(ctx.createBiquadFilter()),wet=own(ctx.createGain()),level=.24*Math.pow(.38,crossing);
+          tap.delayTime.value=seconds;tone.type='lowpass';tone.frequency.value=8000;tone.Q.value=.6;
+          wet.gain.setValueAtTime(level,time);wet.gain.setValueAtTime(level,releaseAt-.025);
+          wet.gain.linearRampToValueAtTime(.0001,releaseAt);
+          kitGains.get(ctx).push({gain:wet.gain,time,peak:level,end:releaseAt,constant:true});
+          previous.connect(tap);tap.connect(tone);tone.connect(wet);wet.connect(sides[crossing%2]);previous=tone;
+        }
+      } else if(note.kitDelay){
         for(const [seconds,level,position] of [[note.kitBeat/2,.06,-.55],[note.kitBeat,.03,.55]]){
           const tap=own(ctx.createDelay(1)),tone=own(ctx.createBiquadFilter()),wet=own(ctx.createGain()),stereo=own(ctx.createStereoPanner());
           tap.delayTime.value=seconds;tone.type='lowpass';tone.frequency.value=6500;stereo.pan.value=position;
@@ -1600,7 +1630,7 @@
         }
       }
     }
-    registerVoice(ctx,nodes,end+(note.kitDelay?note.kitBeat+.03:.03));
+    registerVoice(ctx,nodes,releaseAt);
     if(ctx!==audioContext)spatialStates.get(ctx).nodes.push(...nodes);
   }
 
@@ -2018,7 +2048,7 @@
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
-        if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") return {...note,time,noiseSeed:event.seed,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
+        if (note.kind === "kick" || note.kind === "hat" || note.kind === "kit-stop") return {...note,time,noiseSeed:event.seed,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
           grains: window.OpenModular.granularPlan(event.seed, note.sources.length),
           sources: note.sources.map(source => planEvent({ seed: source.seed, notes: [source.note] }, 0, 23).notes[0]) };

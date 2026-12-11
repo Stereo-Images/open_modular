@@ -253,7 +253,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(31);
+  expect(score.version).toBe(32);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(4);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
@@ -292,6 +292,8 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   expect(again.length).toBe(wav.length);
   let maxDifference = 0;
   for (let i = 44; i < wav.length; i += 2) maxDifference = Math.max(maxDifference, Math.abs(wav.readInt16LE(i) - again.readInt16LE(i)));
+  if(maxDifference>3)for(const [name,body] of [['first.wav',wav],['again.wav',again],['score.json',scoreBytes]])
+    await test.info().attach(name,{body,contentType:name.endsWith('.wav')?'audio/wav':'application/json'});
   expect(maxDifference).toBeLessThanOrEqual(3);
   for (const player of players) expect(await player.evaluate(() => modularProbe.errors)).toEqual([]);
   console.log('Full melodic WAV', { duration, dryEnd, peak, endpoint, maxDifference, events: score.events.length });
@@ -621,12 +623,31 @@ test('granular scores replay and export reproducible stereo clouds with quiet co
   console.log('Granular WAV',{duration,dryEnd,peak,maxDifference:error,endpoint});
 });
 
-for(const version of[28,30,31])test(`native format-${version} kit stop silences an accented open hat and kick without a room tail`,async({page})=>{
+for(const version of[28,30,31,32])test(`native format-${version} kit stop silences an accented open hat and kick without a room tail`,async({page})=>{
  const score={format:'open-modular',version,seed:42,tone:121,events:[
  {time:1,seed:81,performer:'w0',notes:[{kind:'hat',bpm:92,duration:.2,velocity:.9,accentGain:2.5,open:true,choke:.012,pan:.2,cutoff:version>=30?12000:11000}]},
- {time:1,seed:82,performer:'w0',notes:[{kind:'kick',bpm:92,duration:version>=30?.42:.25,velocity:.58,open:false,choke:.012,pan:0,cutoff:version>=30?180:160}]},
+ {time:1,seed:82,performer:'w0',notes:[{kind:'kick',bpm:92,duration:version>=30?.42:.25,velocity:.58,open:false,choke:.012,pan:0,cutoff:version>=32?360:version>=30?180:160}]},
  {time:1.06,seed:0,performer:'w0',notes:[{kind:'kit-stop',duration:.005}]}]};
  await open(page,'native-kit-cut');const download=page.waitForEvent('download');await page.evaluate(s=>OpenModularAudio.export(s),score);const wav=await fs.readFile(await(await download).path());const sr=wav.readUInt32LE(24);let peak=0,after=0;
  for(let i=44;i<wav.length;i+=2){const v=Math.abs(wav.readInt16LE(i));peak=Math.max(peak,v);if((i-44)/(4*sr)>1.08)after=Math.max(after,v);}
  expect(peak).toBeGreaterThan(100);expect(peak).toBeLessThan(32767);expect(after).toBeLessThanOrEqual(8);console.log('Native dry cut',{peak,after});
+});
+
+test('native groove delay repeats at dotted eighths and alternates left and right',async({page})=>{
+ const score={format:'open-modular',version:32,seed:42,tone:121,events:[
+ {time:1,seed:81,performer:'w0',notes:[{kind:'hat',bpm:120,duration:.06,velocity:.9,accentGain:2.5,open:false,choke:.012,pan:.2,cutoff:12000}]}]};
+ await open(page,'native-groove-echo');
+ const download=page.waitForEvent('download');await page.evaluate(s=>OpenModularAudio.export(s),score);
+ const wav=await fs.readFile(await(await download).path()),sr=wav.readUInt32LE(24);
+ const energy=(at,ch)=>{let sum=0;for(let i=Math.floor(at*sr);i<Math.floor((at+.09)*sr);i++){const v=wav.readInt16LE(44+i*4+ch*2);sum+=v*v;}return sum;};
+ const first=[energy(1.375,0),energy(1.375,1)],second=[energy(1.75,0),energy(1.75,1)],third=[energy(2.125,0),energy(2.125,1)];
+ expect(first[0]).toBeGreaterThan(first[1]*3);expect(second[1]).toBeGreaterThan(second[0]*3);expect(third[0]).toBeGreaterThan(third[1]*3);
+ expect(first[0]).toBeGreaterThan(100);expect(second[1]).toBeGreaterThan(10);expect(third[0]).toBeGreaterThan(1);
+ expect(second[1]).toBeLessThan(first[0]*.5);expect(third[0]).toBeLessThan(second[1]*.5);
+ const duration=(wav.length-44)/(sr*4);
+ expect(duration).toBeGreaterThan(4.06);
+ let endpoint=0;for(let i=wav.length-400;i<wav.length;i+=2)endpoint=Math.max(endpoint,Math.abs(wav.readInt16LE(i)));
+ expect(endpoint).toBeLessThanOrEqual(4);
+ expect(await page.evaluate(()=>modularProbe.errors)).toEqual([]);
+ console.log('Native groove echoes',{first,second,third});
 });
