@@ -1,5 +1,7 @@
 # Four-voice harmonic memory
 
+> Historical format-39/40 experiment. New performances restore the bell-and-organ reference in format 41; see the main README.
+
 Score format 39 refines the existing four melodic slots, shared audio host, stereo positions, Short/Long section map and spectral room. It uses one FM bell family for every upper slot, with one automatic bass root and the existing optional drummer window. The original solo Open and saved format-38 performances keep their sound.
 
 The harmonic vocabulary and related-key routes come from format 38. Within each tonal chapter, the conductor states a two-harmony cell, repeats it with fresh bell gestures, then advances through the existing progression. A chapter change starts a new cell. The opening voicings return during the existing recollection and coda. The harmony supplies the recognizable structure; thinning and drum windows support it. After four identical exposed bell strikes, a different chord tone turns the line; a repeated harmony does not require an indefinitely repeated note.

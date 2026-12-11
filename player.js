@@ -635,7 +635,8 @@
       // Schedule the whole performance ahead of the current render quantum.
       const origin = audioContext.currentTime + 0.05;
       initializeNoteDrift(audioContext, seed);
-      if(version>=39)initializeDubRoom(audioContext,reverbNode.buffer,origin);
+      if(version>=39&&version<=40)initializeDubRoom(audioContext,reverbNode.buffer,origin);
+      if(version===41)spatialStates.get(audioContext).referenceRoom={low:reverbLP,until:origin};
       const sendOutput = highpassOutput(audioContext, reverbSend, highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(reverbPreDelay);
       resonators = createMovingResonators(audioContext, sendOutput, reverbPreDelay, undefined,
@@ -1804,9 +1805,14 @@
   }
 
   function renderGroup(ctx, master, wetSend, group, origin) {
+    if(group.spectralMotion){
+      const bank=spatialStates.get(ctx).referenceRoom;
+      bank.until=Math.max(bank.until,...group.notes.map(n=>origin+n.time+n.duration+window.OpenModular.TAIL));
+      automateRoomMotion(bank,group.spectralMotion,origin+group.time);
+    }
     for (const note of group.notes) {
       const time = origin + note.time;
-      if(note.motion)for(const bank of spatialStates.get(ctx).dubRoom.banks.values())
+      if(note.motion&&spatialStates.get(ctx).dubRoom)for(const bank of spatialStates.get(ctx).dubRoom.banks.values())
         automateRoomMotion(bank,note.motion,time);
       if(note.kind==='voice-damp')scheduleDubDamp(ctx,note,time);
       else if(note.dub)scheduleDubTone(ctx,master,note,time);
@@ -2046,7 +2052,8 @@
       if (sessionSnapshot.highpass) masterInput.connect(offlineMaster);
       offlineMaster.connect(offlineCtx.destination);
       initializeNoteDrift(offlineCtx, sessionSnapshot.seed);
-      if(sessionSnapshot.modular&&sessionSnapshot.version>=39)initializeDubRoom(offlineCtx,offlineReverb.buffer,0,exportDuration);
+      if(sessionSnapshot.modular&&sessionSnapshot.version>=39&&sessionSnapshot.version<=40)initializeDubRoom(offlineCtx,offlineReverb.buffer,0,exportDuration);
+      if(sessionSnapshot.modular&&sessionSnapshot.version===41)spatialStates.get(offlineCtx).referenceRoom={low:offlineReverbLP,until:0};
       const sendOutput = highpassOutput(offlineCtx, offlineSend, sessionSnapshot.highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(offlinePreDelay);
       offlineResonators = createMovingResonators(offlineCtx, sendOutput, offlinePreDelay, exportDuration,
@@ -2214,6 +2221,8 @@
       }
     }
     function planEvent(event, time, version = currentVersion) {
+      const reference = version === 41;
+      if(reference)version=36;
       const random = mulberry32(event.seed);
       const spatial = mulberry32((event.seed ^ 0x57E2E0) >>> 0);
       const timbre = mulberry32((event.seed ^ 0x54494D42) >>> 0);
@@ -2223,8 +2232,8 @@
       const organHarmonics = [1, 0.45 + color() * 0.08, 0.24 + color() * 0.08,
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
-      return { time, ending: false, notes: event.notes.map(note => {
-        if(version>=40)note={...note,motion:event.spectralMotion};
+      return { time, ending: false, ...(reference?{spectralMotion:event.spectralMotion}:{}), notes: event.notes.map(note => {
+        if(version>=40||reference)note={...note,motion:event.spectralMotion};
         if(version>=39&&(note.kind==='voice-damp'||note.dub))return {...note,time};
         if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || (note.kind === "kit-stop" || note.kind === "kit-level")) return {...note,time,noiseSeed:event.seed,kitDub:version>=39,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
