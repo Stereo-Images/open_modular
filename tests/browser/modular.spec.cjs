@@ -260,7 +260,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(45);
+  expect(score.version).toBe(46);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
@@ -764,7 +764,7 @@ test('native reference bell and organ motion exports reproducibly with complete 
  console.log('Reference WAV',{duration,peak,diff,endpoint});
 });
 
-for(const name of ['warm','foreground']) test(`native ${name} study bell and organ motion exports reproducibly with complete tails`,async({page})=>{
+for(const name of ['warm','foreground','muted-kick']) test(`native ${name} study bell and organ motion exports reproducibly with complete tails`,async({page})=>{
  test.setTimeout(240000);await open(page,'reference-native-export');
  const score=require(`../fixtures/${name}-score.cjs`)();
  const render=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'reference.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
@@ -802,4 +802,24 @@ test('native foreground kit has a stronger dry floor, audible hats and silent mu
  expect(levels.ride45.energy/levels.hat45.energy).toBeGreaterThan(.5);
  expect(levels.ride45.energy/levels.hat45.energy).toBeLessThan(8);
  console.log('Foreground drum balance',levels);
+});
+
+test('native muted kick reduces sustained body while retaining attack contrast and silent mute tails',async({page})=>{
+ test.setTimeout(120000);await open(page,'muted-kick-balance');const rendered=[];
+ for(const version of [45,46]){
+  const kick={kind:'kick',bpm:120,duration:.42,velocity:.58,open:false,choke:.012,pan:0,cutoff:360};
+  const score={format:'open-modular',version,seed:42,tone:121,events:[
+   {time:0,notes:[{kind:'kit-level',duration:.02,level:1}]},{time:.1,notes:[kick]},
+   {time:.7,notes:[{kind:'kit-level',duration:.02,level:0}]},{time:1,notes:[kick]}
+  ].map((e,i)=>({...e,seed:i,performer:'d',spectralMotion:{seed:42,clock:e.time,level:0,target:1}}))};
+  await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'kick.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});
+  const download=page.waitForEvent('download');await page.locator('#exportScore').click();const wav=await fs.readFile(await(await download).path());
+  const sr=wav.readUInt32LE(24);let attack=0,body=0,peak=0,muted=0;
+  for(let i=44;i<wav.length;i+=2){const x=wav.readInt16LE(i),time=(i-44)/(sr*4);peak=Math.max(peak,Math.abs(x));if(time>=.1&&time<.115)attack+=x*x;if(time>=.15&&time<.35)body+=x*x;if(time>.8)muted=Math.max(muted,Math.abs(x));}
+  expect(peak).toBeGreaterThan(100);expect(peak).toBeLessThan(32767);expect(muted).toBe(0);rendered.push({attack,body,peak});
+ }
+ const bodyChangeDb=10*Math.log10(rendered[1].body/rendered[0].body);
+ const contrastChangeDb=10*Math.log10((rendered[1].attack/rendered[1].body)/(rendered[0].attack/rendered[0].body));
+ console.log('Muted kick comparison',{rendered,bodyChangeDb,contrastChangeDb});
+ expect(bodyChangeDb).toBeLessThan(-4);expect(bodyChangeDb).toBeGreaterThan(-16);expect(contrastChangeDb).toBeGreaterThan(2);
 });

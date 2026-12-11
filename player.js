@@ -636,7 +636,7 @@
       const origin = audioContext.currentTime + 0.05;
       initializeNoteDrift(audioContext, seed);
       if(version>=39&&version<=40)initializeDubRoom(audioContext,reverbNode.buffer,origin);
-      if([41,42,43,44,45].includes(version))spatialStates.get(audioContext).referenceRoom={low:reverbLP,until:origin};
+      if([41,42,43,44,45,46].includes(version))spatialStates.get(audioContext).referenceRoom={low:reverbLP,until:origin};
       const sendOutput = highpassOutput(audioContext, reverbSend, highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(reverbPreDelay);
       resonators = createMovingResonators(audioContext, sendOutput, reverbPreDelay, undefined,
@@ -1588,7 +1588,7 @@
     const end=time+note.duration, amp=own(ctx.createGain()), filter=own(ctx.createBiquadFilter());
     let releaseAt=end+(note.kitDelay?note.kitBeat+.03:.03);
     const pan=own(ctx.createStereoPanner());pan.pan.value=note.pan;
-    filter.type='lowpass';filter.frequency.value=note.deepKick&&note.kind==='kick'?(note.foregroundKit?240:190):note.cutoff;filter.Q.value=note.deepKick&&note.kind==='kick'?-3.1:.5;
+    filter.type='lowpass';filter.frequency.value=note.deepKick&&note.kind==='kick'?(note.mutedKick?160:note.foregroundKit?240:190):note.cutoff;filter.Q.value=note.deepKick&&note.kind==='kick'?-3.1:.5;
     const peak=(note.forwardKick&&note.kind==='kick'?10**(4/20):1)*(note.kind==='kick'?(note.kitGroove?.112:note.kit808?.032:.028):note.kind==='snare'?.025:note.kind==='ride'?.035:.018)*note.velocity*(note.windowGain??1)*(note.accentGain??1);
     const shoulder=note.forwardKick&&note.kind==='kick'?{at:time+(note.foregroundKit?Math.min(.08,note.duration*.6):.05),level:peak*(note.foregroundKit?.72:.6)}:
       note.foregroundKit&&note.kind==='hat'?{at:time+Math.min(.006,note.duration*.6),level:peak*.75}:
@@ -1597,7 +1597,17 @@
     amp.gain.setValueAtTime(.0001,time);amp.gain.linearRampToValueAtTime(peak,time+.0015);
     if(shoulder)amp.gain.exponentialRampToValueAtTime(shoulder.level,shoulder.at);
     amp.gain.exponentialRampToValueAtTime(.0001,end);
-    filter.connect(amp);amp.connect(pan);
+    if(note.mutedKick&&note.kind==='kick'){
+      // Damp only the sustained body. The separate twelve-millisecond attack
+      // still reaches the common amp at its original level and duration.
+      const body=own(ctx.createGain()),tail=Math.min(.30,note.duration);
+      body.gain.setValueAtTime(.82,time);
+      body.gain.exponentialRampToValueAtTime(.62,time+Math.min(.035,tail*.2));
+      body.gain.exponentialRampToValueAtTime(.12,time+tail*13/15);
+      body.gain.linearRampToValueAtTime(0,time+tail);
+      filter.connect(body);body.connect(amp);
+    }else filter.connect(amp);
+    amp.connect(pan);
     if(note.foregroundKit&&['kick','hat','ride'].includes(note.kind)){
       const dry=own(ctx.createGain());dry.gain.value=10**((note.kind==='kick'?6:note.kind==='ride'?20:14)/20);
       pan.connect(dry);dry.connect(destination);
@@ -1616,7 +1626,7 @@
       if(note.kitGroove&&!note.kitDub){
         // Warm upper body makes the pulse audible beyond sub-bass playback.
         // All partials share the same muffled filter and click-free envelope.
-        for(const [ratio,level] of (note.deepKick?[[2,note.foregroundKit?.38:note.forwardKick?.24:.18],[3,note.foregroundKit?.08:.035]]:[[2,.28],[3,.08],[4,.20],[5,.14],[6,.10]])){
+        for(const [ratio,level] of (note.deepKick?[[2,note.mutedKick?.14:note.foregroundKit?.38:note.forwardKick?.24:.18],[3,note.mutedKick?.02:note.foregroundKit?.08:.035]]:[[2,.28],[3,.08],[4,.20],[5,.14],[6,.10]])){
           const body=own(ctx.createOscillator()),gain=own(ctx.createGain());
           body.type='sine';gain.gain.value=level;
           body.frequency.setValueAtTime(150*ratio,time);
@@ -2101,7 +2111,7 @@
       offlineMaster.connect(offlineCtx.destination);
       initializeNoteDrift(offlineCtx, sessionSnapshot.seed);
       if(sessionSnapshot.modular&&sessionSnapshot.version>=39&&sessionSnapshot.version<=40)initializeDubRoom(offlineCtx,offlineReverb.buffer,0,exportDuration);
-      if(sessionSnapshot.modular&&[41,42,43,44,45].includes(sessionSnapshot.version))spatialStates.get(offlineCtx).referenceRoom={low:offlineReverbLP,until:0};
+      if(sessionSnapshot.modular&&[41,42,43,44,45,46].includes(sessionSnapshot.version))spatialStates.get(offlineCtx).referenceRoom={low:offlineReverbLP,until:0};
       const sendOutput = highpassOutput(offlineCtx, offlineSend, sessionSnapshot.highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(offlinePreDelay);
       offlineResonators = createMovingResonators(offlineCtx, sendOutput, offlinePreDelay, exportDuration,
@@ -2271,8 +2281,9 @@
     function planEvent(event, time, version = currentVersion) {
       const deepKick = version >= 43;
       const forwardKick = version >= 44;
-      const foregroundKit = version === 45;
-      const reference = [41,42,43,44,45].includes(version);
+      const foregroundKit = version >= 45;
+      const mutedKick = version === 46;
+      const reference = [41,42,43,44,45,46].includes(version);
       if(reference)version=version>=42?37:36;
       const random = mulberry32(event.seed);
       const spatial = mulberry32((event.seed ^ 0x57E2E0) >>> 0);
@@ -2286,7 +2297,7 @@
       return { time, ending: false, ...(reference?{spectralMotion:event.spectralMotion}:{}), notes: event.notes.map(note => {
         if(version>=40||reference)note={...note,motion:event.spectralMotion};
         if(version>=39&&(note.kind==='voice-damp'||note.dub))return {...note,time};
-        if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || note.kind === "ride" || (note.kind === "kit-stop" || note.kind === "kit-level")) return {...note,time,noiseSeed:event.seed,deepKick,forwardKick,foregroundKit,kitDub:version>=39,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
+        if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || note.kind === "ride" || (note.kind === "kit-stop" || note.kind === "kit-level")) return {...note,time,noiseSeed:event.seed,deepKick,forwardKick,foregroundKit,mutedKick,kitDub:version>=39,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
           grains: window.OpenModular.granularPlan(event.seed, note.sources.length),
           sources: note.sources.map(source => planEvent({ seed: source.seed, notes: [source.note] }, 0, 23).notes[0]) };
