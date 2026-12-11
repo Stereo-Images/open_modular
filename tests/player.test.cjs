@@ -216,7 +216,7 @@ for(const version of [39,40])test(`format-${version} FM transients, wet motion a
   const hats=ctx.nodes.filter(n=>n.kind==='filter'&&n.type==='bandpass'&&n.frequency.value>9000);
   assert.equal(hats.length,2);assert.notEqual(hats[0].frequency.value,hats[1].frequency.value);
   const bells=ctx.nodes.filter(n=>n.kind==='filter'&&n.type==='lowpass'&&n.Q.value===-3.1&&!n.frequency.events.length);
-  assert.equal(bells.length,9,'dry cutoff stays fixed through each note');
+  assert.equal(bells.length,7,'dry bell cutoff stays fixed through each note; bass keeps its original filter');
  }
  const transients=ctx.nodes.filter(n=>n.kind==='oscillator'&&n.type==='sine'&&n.frequency.value>10&&n.stopTime-n.startTime<=.180001);
  assert.equal(transients.length,7);
