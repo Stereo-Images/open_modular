@@ -2004,7 +2004,6 @@ test('chord attacks, ongoing FM motion, pan, bass and organ share exact live/exp
  await live.sandbox.OpenModularAudio.start(42,18);
  assert.ok(live.sandbox.OpenModularAudio.scheduleBatch(score.events.map(e=>({...e,at:2.5}))));
  const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
- if(version===40){assert.equal(ctx.suspensions[0].time,5);ctx.currentTime=5;ctx.suspensions[0].resolve();await new Promise(resolve=>setImmediate(resolve));}
  assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
  for(const event of score.events.filter(e=>e.notes[0].kind==='bell')){
   const n=event.notes[0];
@@ -2026,7 +2025,6 @@ test('melodic lead bell and separate organ voices retain identical live/export p
  const live=modularAudioHarness(),offline=modularAudioHarness();await live.sandbox.OpenModularAudio.start(42,23);
  assert.ok(live.sandbox.OpenModularAudio.scheduleBatch(score.events.map(e=>({...e,at:2.5}))));
  const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
- if(version===40){assert.equal(ctx.suspensions[0].time,5);ctx.currentTime=5;ctx.suspensions[0].resolve();await new Promise(resolve=>setImmediate(resolve));}
  assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
  const organs=score.events.filter(e=>e.notes[0].kind==='organ');
  for(const {notes:[n]} of organs){assert.ok(ctx.nodes.some(x=>x.kind==='panner'&&x.pan.events.some(p=>p[1]===n.production.panStart)));const fundamentals=ctx.nodes.filter(x=>x.kind==='oscillator'&&x.frequency.value===n.freq);assert.ok(fundamentals.length>0);assert.ok(fundamentals.some(x=>x.stopTime===n.duration));}
@@ -2049,7 +2047,7 @@ for (const version of [25,26]) test(`format-${version} phrase color, swells and 
  const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
  assert.ok(ctx.suspensions.length>=3);
  const before=ctx.nodes.length;
- for(const boundary of ctx.suspensions.slice(version===40?1:0)){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
+ for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
  assert.ok(ctx.nodes.length>before,'later phrases are scheduled during rendering');
  assert.ok(ctx.nodes.some(n=>n.kind==='oscillator'&&n.frequency.value>10&&n.disconnected),'finished voices are disconnected');
  assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
@@ -2079,7 +2077,7 @@ test('browsers without offline suspension export the same complete phrase score 
  const a=fallback.sandbox.OpenModularAudio.export(score),b=queued.sandbox.OpenModularAudio.export(score);
  const upfront=fallback.contexts[0],ctx=queued.contexts[0];
  assert.equal(upfront.suspensions,undefined);
- for(const boundary of ctx.suspensions.slice(version===40?1:0)){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
+ for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
  assert.deepEqual(voiceControls(upfront),voiceControls(ctx));
  for(const c of[upfront,ctx])c.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));
  await Promise.all([a,b]);

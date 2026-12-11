@@ -698,7 +698,6 @@ test('native varied bells export reproducibly with swelled and metallic attacks 
  const load=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'varied.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});await expect(page.locator('#exportScore')).toBeEnabled();};
  const render=async()=>{const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
  await load();const a=await render();
- if(version===40)await page.addInitScript(()=>Object.defineProperty(OfflineAudioContext.prototype,'suspend',{value:undefined,configurable:true}));
  await page.reload();await load();const b=await render();
  expect(a.length).toBe(b.length);expect(a.readUInt32LE(24)).toBe(44100);expect(a.readUInt16LE(22)).toBe(2);
  let peak=0,diff=0;for(let i=44;i<a.length;i+=2){peak=Math.max(peak,Math.abs(a.readInt16LE(i)));diff=Math.max(diff,Math.abs(a.readInt16LE(i)-b.readInt16LE(i)));}
