@@ -799,5 +799,7 @@ test('native foreground kit has a stronger dry floor, audible hats and silent mu
   expect(10*Math.log10(levels[`${kind}45`].energy/levels[`${kind}44`].energy)).toBeGreaterThan(6);
   expect(levels[`${kind}45`].peak/levels[`${kind}44`].peak).toBeGreaterThan(1.8);
  }
+ expect(levels.ride45.energy/levels.hat45.energy).toBeGreaterThan(.5);
+ expect(levels.ride45.energy/levels.hat45.energy).toBeLessThan(8);
  console.log('Foreground drum balance',levels);
 });

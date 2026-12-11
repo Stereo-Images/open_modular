@@ -1599,7 +1599,7 @@
     amp.gain.exponentialRampToValueAtTime(.0001,end);
     filter.connect(amp);amp.connect(pan);
     if(note.foregroundKit&&['kick','hat','ride'].includes(note.kind)){
-      const dry=own(ctx.createGain());dry.gain.value=10**((note.kind==='kick'?6:note.kind==='ride'?10:14)/20);
+      const dry=own(ctx.createGain());dry.gain.value=10**((note.kind==='kick'?6:note.kind==='ride'?20:14)/20);
       pan.connect(dry);dry.connect(destination);
     }else pan.connect(destination);
     if(note.kind==='kick') {
