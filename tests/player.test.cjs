@@ -2161,9 +2161,9 @@ test('reference bell and organ playback keeps legacy voices with wet-only room m
  live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
 });
 
-test('warm study bell and organ playback keeps legacy voices with wet-only room motion',async()=>{
- const score=require('./fixtures/warm-score.cjs')(),live=modularAudioHarness(),offline=modularAudioHarness();
- await live.sandbox.OpenModularAudio.start(42,44);
+for(const [name,version] of [['warm',44],['foreground',45]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
+ const score=require(`./fixtures/${name}-score.cjs`)(),live=modularAudioHarness(),offline=modularAudioHarness();
+ await live.sandbox.OpenModularAudio.start(42,version);
  for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:e.time+2.5}));}
  const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
  for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
@@ -2203,4 +2203,55 @@ test('format-44 kick gains body and attack while saved format 43 keeps its level
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  }
  assert.ok(Math.abs(peaks[1]/peaks[0]-10**(4/20))<1e-12);
+});
+
+test('foreground kit lifts dry attacks independently of echoes, honors mute and bounds short envelopes',async()=>{
+ for(const version of [44,45]){
+  const h=modularAudioHarness(),score={format:'open-modular',version,seed:42,tone:121,events:[
+   {time:0,notes:[{kind:'kit-level',duration:.02,level:1}]},
+   {time:1,notes:[{kind:'kick',bpm:120,duration:.42,velocity:.58,open:false,choke:.012,pan:0,cutoff:360}]},
+   {time:1.5,notes:[{kind:'hat',bpm:120,duration:.005,velocity:.8,accentGain:2.5,open:true,choke:.012,pan:.2,cutoff:12000}]},
+   {time:1.502,notes:[{kind:'hat',bpm:120,duration:.05,velocity:.3,accentGain:1,open:false,choke:.012,pan:.2,cutoff:11000}]},
+   {time:1.6,notes:[{kind:'kit-level',duration:.02,level:0}]},
+   {time:1.7,notes:[{kind:'kit-stop',duration:.005}]}
+  ].map((e,i)=>({...e,seed:i,performer:'d',spectralMotion:{seed:42,clock:e.time,level:0,target:1}}))};
+  const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+  assert.equal(ctx.nodes.filter(n=>n.kind==='compressor'&&n.threshold.value===-24).length,version===44?1:0);
+  const body=ctx.nodes.find(n=>n.kind==='oscillator'&&n.frequency.events.some(e=>e[0]==='set'&&e[1]===150));
+  assert.equal(body.connections[0].frequency.value,version===45?240:190);
+  assert.equal(body.frequency.events.at(-1)[1],42);
+  const pan=ctx.nodes.find(n=>n.kind==='panner'&&n.pan.value===.2&&n.connections[0]?.kind==='gain');
+  if(version===45){
+   assert.ok(ctx.nodes.some(n=>n.kind==='gain'&&n.gain.value===10**(6/20)));
+   assert.equal(pan.connections[0].gain.value,10**(14/20));
+   const noise=ctx.nodes.filter(n=>n.kind==='bufferSource'&&n.startTime>=1.5);assert.equal(noise.length,2);
+   assert.ok(noise.every(n=>n.connections[0].frequency.value===5500));
+   const amp=ctx.nodes.find(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='ramp'&&e[2]===1.5015));
+   assert.ok(amp.gain.events.some(e=>e[0]==='exp'&&Math.abs(e[2]-1.503)<1e-10));
+   assert.ok(amp.gain.events.every(e=>e[0]==='cancel'||Number.isFinite(e[1])));
+  }
+  for(let i=0;i<8;i++){
+   const taps=ctx.nodes.filter(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='set'&&e[1]===.24*.38**i));assert.equal(taps.length,2);
+   assert.ok(taps.every(n=>n.gain.events.some(e=>e[0]==='ramp'&&Math.abs(e[2]-1.705)<1e-10)));
+  }
+  assert.ok(ctx.nodes.some(n=>n.kind==='gain'&&n.gain.events.some(e=>e[0]==='ramp'&&e[1]===0&&e[2]===1.62)));
+  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ }
+});
+
+test('ride wash survives hat chokes but obeys the common kit cut and releases all nodes',async()=>{
+ const h=modularAudioHarness(),score={format:'open-modular',version:45,seed:42,tone:121,events:[
+  {time:1,notes:[{kind:'ride',bpm:120,duration:.9,velocity:.4,open:false,choke:.012,pan:-.18,cutoff:8000}]},
+  {time:1.1,notes:[{kind:'hat',bpm:120,duration:.05,velocity:.3,open:false,choke:.012,pan:.2,cutoff:10000}]},
+  {time:1.4,notes:[{kind:'kit-stop',duration:.005}]}
+ ].map((e,i)=>({...e,seed:i,performer:'d',spectralMotion:{seed:42,clock:e.time,level:0,target:1}}))};
+ const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+ const ride=ctx.nodes.filter(n=>n.kind==='oscillator'&&n.type==='sine'&&n.startTime===1);assert.equal(ride.length,8);
+ const amp=ride[0].connections[0].connections[0].connections[0].connections[0];
+ assert.equal(amp.kind,'gain');assert.ok(!amp.gain.events.some(e=>e[0]==='cancel'&&e[1]===1.1));
+ assert.ok(amp.gain.events.some(e=>e[0]==='cancel'&&e[1]===1.4));
+ assert.ok(amp.gain.events.some(e=>e[0]==='ramp'&&Math.abs(e[2]-1.405)<1e-8));
+ assert.equal(ctx.nodes.filter(n=>n.kind==='delay'&&n.delayTime.value===.375).length,8,'only the hat sends to the ping-pong delay');
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ assert.ok(ride.every(n=>n.disconnected));
 });

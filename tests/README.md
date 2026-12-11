@@ -246,3 +246,8 @@ Format 42 adds bounded Short/Long durations including tails, repeated four-chord
 Format 43 deepens and darkens the kick body while separating its brief transient. Tests retain the format-42 kick unchanged and verify the new pitch descent, filtered body and bounded attack.
 
 Format 44 brings the kick forward by 4 dB before kit processing, adds a body shoulder and strengthens its brief attack. Saved format-43 kicks retain their earlier envelope and level.
+
+
+Format 45 restores the drums to the foreground and locks the warm study to a shared clock. `foreground-study.test.cjs` checks the reference bell attack and register, four-repeat limit, recurring chord paths and remembered returns across seeds, study lengths, roots and rosters. It verifies pitched attacks on beats/eighth-note offbeats, drum attacks on exact sixteenths, delayed bass alignment, tempo transitions, continuous quarter-note kicks, bounded hat/ride phrases, optional drums, worker/live parity, strict motion validation and the 480-event rolling-minute limit. Historical format-44 tests retain the prior timing and sound.
+
+Renderer checks cover independent dry gains, unchanged echo gains, compressor removal, ride synthesis, short imported envelopes, mute/cut behavior, cleanup and live/offline parity. Native browser tests compare drum energy with format 44, verify silent mute tails including ride, and check repeatable full-room WAV output without clipping. These are signal and reproducibility checks, not a listening judgment.

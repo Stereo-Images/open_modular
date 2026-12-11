@@ -636,7 +636,7 @@
       const origin = audioContext.currentTime + 0.05;
       initializeNoteDrift(audioContext, seed);
       if(version>=39&&version<=40)initializeDubRoom(audioContext,reverbNode.buffer,origin);
-      if([41,42,43,44].includes(version))spatialStates.get(audioContext).referenceRoom={low:reverbLP,until:origin};
+      if([41,42,43,44,45].includes(version))spatialStates.get(audioContext).referenceRoom={low:reverbLP,until:origin};
       const sendOutput = highpassOutput(audioContext, reverbSend, highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(reverbPreDelay);
       resonators = createMovingResonators(audioContext, sendOutput, reverbPreDelay, undefined,
@@ -1544,25 +1544,33 @@
     const from=s?.at??hit.time,level=s?.level??hit.peak;
     return level*Math.pow(.0001/level,Math.max(0,time-from)/(hit.end-from));
   }
-  function polishedKit(ctx,destination){
+  function polishedKit(ctx,destination,foreground=false){
     if(polishedKits.has(destination))return polishedKits.get(destination);
     const nodes=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
-    const input=own(ctx.createGain()),shape=own(ctx.createWaveShaper()),compressor=own(ctx.createDynamicsCompressor());
+    const input=own(ctx.createGain()),shape=own(ctx.createWaveShaper());
     // Unity small-signal gain, with a gently rounded knee at higher kit peaks.
     const curve=new Float32Array(4097);
     for(let i=0;i<curve.length;i++){const x=2*i/(curve.length-1)-1;curve[i]=Math.tanh(1.4*x)/1.4;}
     shape.curve=curve;shape.oversample='2x';
-    compressor.threshold.value=-24;compressor.knee.value=12;compressor.ratio.value=1.5;
-    compressor.attack.value=.015;compressor.release.value=.12;
-    const output=own(ctx.createGain());output.gain.value=.63; // Offset native compressor gain compensation.
-    input.connect(shape);shape.connect(compressor);compressor.connect(output);
+    const output=own(ctx.createGain());
+    input.connect(shape);
+    if(foreground){
+      // Dry transients stay independent: kick peaks must not duck the hats.
+      output.gain.value=1;shape.connect(output);
+    }else{
+      const compressor=own(ctx.createDynamicsCompressor());
+      compressor.threshold.value=-24;compressor.knee.value=12;compressor.ratio.value=1.5;
+      compressor.attack.value=.015;compressor.release.value=.12;
+      output.gain.value=.63; // Historical compressor gain compensation.
+      shape.connect(compressor);compressor.connect(output);
+    }
     const level=own(ctx.createGain());output.connect(level);level.connect(destination);kitLevels.set(destination,level.gain);
     if(ctx!==audioContext)spatialStates.get(ctx).nodes.push(...nodes);
     polishedKits.set(destination,input);return input;
   }
   function scheduleKit(ctx, destination, note, time) {
     if(note.kind==='kit-level'){
-      polishedKit(ctx,destination);const gain=kitLevels.get(destination);
+      polishedKit(ctx,destination,note.foregroundKit);const gain=kitLevels.get(destination);
       if(gain.cancelAndHoldAtTime)gain.cancelAndHoldAtTime(time);
       else{gain.cancelScheduledValues(time);gain.setValueAtTime(gain.value,time);}
       gain.linearRampToValueAtTime(note.level,time+.02);return;
@@ -1575,19 +1583,25 @@
       }
       kitGains.delete(ctx);openHats.delete(ctx);return;
     }
-    if(note.kitPolish)destination=polishedKit(ctx,destination);
+    if(note.kitPolish)destination=polishedKit(ctx,destination,note.foregroundKit);
     const nodes=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
     const end=time+note.duration, amp=own(ctx.createGain()), filter=own(ctx.createBiquadFilter());
     let releaseAt=end+(note.kitDelay?note.kitBeat+.03:.03);
     const pan=own(ctx.createStereoPanner());pan.pan.value=note.pan;
-    filter.type='lowpass';filter.frequency.value=note.deepKick&&note.kind==='kick'?190:note.cutoff;filter.Q.value=note.deepKick&&note.kind==='kick'?-3.1:.5;
-    const peak=(note.forwardKick&&note.kind==='kick'?10**(4/20):1)*(note.kind==='kick'?(note.kitGroove?.112:note.kit808?.032:.028):note.kind==='snare'?.025:.018)*note.velocity*(note.windowGain??1)*(note.accentGain??1);
-    const shoulder=note.forwardKick&&note.kind==='kick'?{at:time+.05,level:peak*.6}:null;
+    filter.type='lowpass';filter.frequency.value=note.deepKick&&note.kind==='kick'?(note.foregroundKit?240:190):note.cutoff;filter.Q.value=note.deepKick&&note.kind==='kick'?-3.1:.5;
+    const peak=(note.forwardKick&&note.kind==='kick'?10**(4/20):1)*(note.kind==='kick'?(note.kitGroove?.112:note.kit808?.032:.028):note.kind==='snare'?.025:note.kind==='ride'?.035:.018)*note.velocity*(note.windowGain??1)*(note.accentGain??1);
+    const shoulder=note.forwardKick&&note.kind==='kick'?{at:time+(note.foregroundKit?Math.min(.08,note.duration*.6):.05),level:peak*(note.foregroundKit?.72:.6)}:
+      note.foregroundKit&&note.kind==='hat'?{at:time+Math.min(.006,note.duration*.6),level:peak*.75}:
+      note.kind==='ride'?{at:time+.012,level:peak*.65}:null;
     kitGains.set(ctx,[...(kitGains.get(ctx)||[]).filter(n=>n.end>time),{gain:amp.gain,time,peak,end,shoulder}]);
     amp.gain.setValueAtTime(.0001,time);amp.gain.linearRampToValueAtTime(peak,time+.0015);
     if(shoulder)amp.gain.exponentialRampToValueAtTime(shoulder.level,shoulder.at);
     amp.gain.exponentialRampToValueAtTime(.0001,end);
-    filter.connect(amp);amp.connect(pan);pan.connect(destination);
+    filter.connect(amp);amp.connect(pan);
+    if(note.foregroundKit&&['kick','hat','ride'].includes(note.kind)){
+      const dry=own(ctx.createGain());dry.gain.value=10**((note.kind==='kick'?6:note.kind==='ride'?10:14)/20);
+      pan.connect(dry);dry.connect(destination);
+    }else pan.connect(destination);
     if(note.kind==='kick') {
       const osc=own(ctx.createOscillator());osc.type='sine';
       if(note.kit808){
@@ -1602,7 +1616,7 @@
       if(note.kitGroove&&!note.kitDub){
         // Warm upper body makes the pulse audible beyond sub-bass playback.
         // All partials share the same muffled filter and click-free envelope.
-        for(const [ratio,level] of (note.deepKick?[[2,note.forwardKick?.24:.18],[3,.035]]:[[2,.28],[3,.08],[4,.20],[5,.14],[6,.10]])){
+        for(const [ratio,level] of (note.deepKick?[[2,note.foregroundKit?.38:note.forwardKick?.24:.18],[3,note.foregroundKit?.08:.035]]:[[2,.28],[3,.08],[4,.20],[5,.14],[6,.10]])){
           const body=own(ctx.createOscillator()),gain=own(ctx.createGain());
           body.type='sine';gain.gain.value=level;
           body.frequency.setValueAtTime(150*ratio,time);
@@ -1635,6 +1649,19 @@
         body.frequency.setValueAtTime(frequency*1.1,time);body.frequency.exponentialRampToValueAtTime(frequency,time+.025);
         gain.gain.value=level;body.connect(gain);gain.connect(filter);body.start(time);body.stop(end);
       }
+    } else if(note.kind==='ride') {
+      // A short metallic tip attack over a longer, soft cymbal wash. This is
+      // independent of open-hat choking and stays on the dry percussion bus.
+      const high=own(ctx.createBiquadFilter());high.type='highpass';high.frequency.value=1800;high.Q.value=.6;high.connect(filter);
+      for(const [frequency,level] of [[1177,.20],[1561,.14],[2047,.11],[2467,.08],[3229,.065],[4111,.05],[5449,.035],[6841,.02]]){
+        const partial=own(ctx.createOscillator()),gain=own(ctx.createGain());
+        partial.type='sine';partial.frequency.value=frequency;gain.gain.value=level;
+        partial.connect(gain);gain.connect(high);partial.start(time);partial.stop(end);
+      }
+      const noise=own(ctx.createBufferSource()),buffer=ctx.createBuffer(1,Math.ceil(note.duration*ctx.sampleRate),ctx.sampleRate);
+      const data=buffer.getChannelData(0),rng=mulberry32(note.noiseSeed);
+      for(let i=0;i<data.length;i++)data[i]=(rng()*2-1)*.17;
+      noise.buffer=buffer;noise.connect(high);noise.start(time);noise.stop(end);
     } else {
       const sources=[];
       let ringing=(openHats.get(ctx)||[]).filter(h=>h.end>time);
@@ -1647,9 +1674,9 @@
           if(note.kitDub)for(const source of old.sources??[])source.stop(time+note.choke);
         }
         ringing=[];
-      } else ringing.push({gain:amp.gain,time,peak,end,sources});
+      } else ringing.push({gain:amp.gain,time,peak,end,shoulder,sources});
       openHats.set(ctx,ringing);
-      const high=own(ctx.createBiquadFilter());high.type='highpass';high.frequency.value=note.kitPolish?8500:note.kit808?7000:3400;high.Q.value=.6;high.connect(filter);
+      const high=own(ctx.createBiquadFilter());high.type='highpass';high.frequency.value=note.foregroundKit?5500:note.kitPolish?8500:note.kit808?7000:3400;high.Q.value=.6;high.connect(filter);
       const mix=own(ctx.createGain());mix.gain.value=note.kit808?.65:.13;
       if(note.kit808){
         const band=own(ctx.createBiquadFilter());band.type='bandpass';band.frequency.value=note.motion?window.OpenModular.motionHatCutoff(note.motion):10000;band.Q.value=.65;
@@ -1659,10 +1686,10 @@
       for(const frequency of frequencies){
         const o=own(ctx.createOscillator());sources.push(o);o.type='square';o.frequency.value=frequency;o.connect(mix);o.start(time);o.stop(end);
       }
-      if(!note.kit808||note.kitDub){
+      if(!note.kit808||note.kitDub||note.foregroundKit){
         const noise=own(ctx.createBufferSource()),buffer=ctx.createBuffer(1,Math.ceil(note.duration*ctx.sampleRate),ctx.sampleRate);
         const data=buffer.getChannelData(0),rng=mulberry32(note.noiseSeed);
-        for(let i=0;i<data.length;i++)data[i]=(rng()*2-1)*(note.kitDub?.08:.35);
+        for(let i=0;i<data.length;i++)data[i]=(rng()*2-1)*(note.foregroundKit?.18:note.kitDub?.08:.35);
         sources.push(noise);
         noise.buffer=buffer;noise.connect(high);noise.start(time);noise.stop(end);
       }
@@ -1837,7 +1864,7 @@
         automateRoomMotion(bank,note.motion,time);
       if(note.kind==='voice-damp')scheduleDubDamp(ctx,note,time);
       else if(note.dub)scheduleDubTone(ctx,master,note,time);
-      else if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || (note.kind === "kit-stop" || note.kind === "kit-level")) {
+      else if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || note.kind === "ride" || (note.kind === "kit-stop" || note.kind === "kit-level")) {
         scheduleKit(ctx, master, note, time);
       } else if (note.kind === "bell") {
         scheduleNote(ctx, master, wetSend, note.freq, time, note.duration, note.volume, 0, 0, note);
@@ -2074,7 +2101,7 @@
       offlineMaster.connect(offlineCtx.destination);
       initializeNoteDrift(offlineCtx, sessionSnapshot.seed);
       if(sessionSnapshot.modular&&sessionSnapshot.version>=39&&sessionSnapshot.version<=40)initializeDubRoom(offlineCtx,offlineReverb.buffer,0,exportDuration);
-      if(sessionSnapshot.modular&&[41,42,43,44].includes(sessionSnapshot.version))spatialStates.get(offlineCtx).referenceRoom={low:offlineReverbLP,until:0};
+      if(sessionSnapshot.modular&&[41,42,43,44,45].includes(sessionSnapshot.version))spatialStates.get(offlineCtx).referenceRoom={low:offlineReverbLP,until:0};
       const sendOutput = highpassOutput(offlineCtx, offlineSend, sessionSnapshot.highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(offlinePreDelay);
       offlineResonators = createMovingResonators(offlineCtx, sendOutput, offlinePreDelay, exportDuration,
@@ -2243,8 +2270,9 @@
     }
     function planEvent(event, time, version = currentVersion) {
       const deepKick = version >= 43;
-      const forwardKick = version === 44;
-      const reference = [41,42,43,44].includes(version);
+      const forwardKick = version >= 44;
+      const foregroundKit = version === 45;
+      const reference = [41,42,43,44,45].includes(version);
       if(reference)version=version>=42?37:36;
       const random = mulberry32(event.seed);
       const spatial = mulberry32((event.seed ^ 0x57E2E0) >>> 0);
@@ -2258,7 +2286,7 @@
       return { time, ending: false, ...(reference?{spectralMotion:event.spectralMotion}:{}), notes: event.notes.map(note => {
         if(version>=40||reference)note={...note,motion:event.spectralMotion};
         if(version>=39&&(note.kind==='voice-damp'||note.dub))return {...note,time};
-        if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || (note.kind === "kit-stop" || note.kind === "kit-level")) return {...note,time,noiseSeed:event.seed,deepKick,forwardKick,kitDub:version>=39,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
+        if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || note.kind === "ride" || (note.kind === "kit-stop" || note.kind === "kit-level")) return {...note,time,noiseSeed:event.seed,deepKick,forwardKick,foregroundKit,kitDub:version>=39,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,
           grains: window.OpenModular.granularPlan(event.seed, note.sources.length),
           sources: note.sources.map(source => planEvent({ seed: source.seed, notes: [source.note] }, 0, 23).notes[0]) };

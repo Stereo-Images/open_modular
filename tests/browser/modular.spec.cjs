@@ -260,11 +260,11 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(44);
+  expect(score.version).toBe(45);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
-  for (const kind of kinds) expect(['bell', 'organ', 'bass', 'kick', 'hat', 'snare', 'kit-stop', 'kit-level']).toContain(kind);
+  for (const kind of kinds) expect(['bell', 'organ', 'bass', 'kick', 'hat', 'snare', 'ride', 'kit-stop', 'kit-level']).toContain(kind);
   // The final figure leaves a breath while the accompaniment finishes its hold.
   expect(Math.max(...score.events.map(e => e.time + e.notes[0].duration))).toBeGreaterThanOrEqual(100);
   let last, repeated = 0;
@@ -764,9 +764,9 @@ test('native reference bell and organ motion exports reproducibly with complete 
  console.log('Reference WAV',{duration,peak,diff,endpoint});
 });
 
-test('native warm study bell and organ motion exports reproducibly with complete tails',async({page})=>{
+for(const name of ['warm','foreground']) test(`native ${name} study bell and organ motion exports reproducibly with complete tails`,async({page})=>{
  test.setTimeout(240000);await open(page,'reference-native-export');
- const score=require('../fixtures/warm-score.cjs')();
+ const score=require(`../fixtures/${name}-score.cjs`)();
  const render=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'reference.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
  const a=await render();await page.reload();const b=await render();expect(a.length).toBe(b.length);
  let peak=0,diff=0;for(let i=44;i<a.length;i+=2){peak=Math.max(peak,Math.abs(a.readInt16LE(i)));diff=Math.max(diff,Math.abs(a.readInt16LE(i)-b.readInt16LE(i)));}
@@ -775,4 +775,29 @@ test('native warm study bell and organ motion exports reproducibly with complete
  expect(duration).toBeGreaterThanOrEqual(end+2);expect(duration).toBeLessThanOrEqual(end+25.466);
  let endpoint=0;for(let i=a.length-400;i<a.length;i+=2)endpoint=Math.max(endpoint,Math.abs(a.readInt16LE(i)));expect(endpoint).toBeLessThanOrEqual(4);
  console.log('Reference WAV',{duration,peak,diff,endpoint});
+});
+
+test('native foreground kit has a stronger dry floor, audible hats and silent mute tails',async({page})=>{
+ test.setTimeout(180000);await open(page,'foreground-balance');
+ const levels={};
+ for(const version of [44,45])for(const kind of ['kick','hat','ride']){
+  if(kind==='ride'&&version===44)continue;
+  const note={kind,bpm:120,duration:kind==='kick'?.42:kind==='ride'?.9:.05,velocity:kind==='kick'?.58:kind==='ride'?.4:.8,...(kind==='hat'?{accentGain:2.5}:{}),open:false,choke:.012,pan:kind==='hat'?.2:0,cutoff:kind==='kick'?360:kind==='ride'?8000:12000};
+  const score={format:'open-modular',version,seed:42,tone:121,events:[
+   {time:0,notes:[{kind:'kit-level',duration:.02,level:1}]},
+   {time:.1,notes:[note]},
+   {time:1,notes:[{kind:'kit-level',duration:.02,level:0}]},
+   {time:1.2,notes:[note]}
+  ].map((e,i)=>({...e,seed:i,performer:'d',spectralMotion:{seed:42,clock:e.time,level:0,target:1}}))};
+  await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'balance.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});
+  const download=page.waitForEvent('download');await page.locator('#exportScore').click();const wav=await fs.readFile(await(await download).path());
+  const sr=wav.readUInt32LE(24);let energy=0,peak=0,muted=0;
+  for(let i=44;i<wav.length;i+=2){const x=wav.readInt16LE(i),time=(i-44)/(sr*4);peak=Math.max(peak,Math.abs(x));if(time>=.1&&time<.3)energy+=x*x;if(time>1.1)muted=Math.max(muted,Math.abs(x));}
+  expect(peak).toBeGreaterThan(20);expect(peak).toBeLessThan(32767);expect(muted).toBe(0);levels[`${kind}${version}`]={energy,peak};
+ }
+ for(const kind of ['kick','hat']){
+  expect(10*Math.log10(levels[`${kind}45`].energy/levels[`${kind}44`].energy)).toBeGreaterThan(6);
+  expect(levels[`${kind}45`].peak/levels[`${kind}44`].peak).toBeGreaterThan(1.8);
+ }
+ console.log('Foreground drum balance',levels);
 });

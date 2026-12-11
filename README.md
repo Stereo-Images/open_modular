@@ -6,7 +6,7 @@
 
 **[Open the player](https://stereo-images.github.io/open_modular/)**
 
-One lead bell plays short, low-register phrases over softer organ voices and automatic bass. An optional drummer adds intermittent 808-style kick, hi-hats and occasional snare at 110–130 BPM. Warm, inviting harmony is the guiding reference: the bell-and-organ arrangement from the earlier 110–130 BPM version, rather than the later four-bell texture.
+One lead bell plays short, low-register phrases over softer organ voices and automatic bass. An optional drummer adds intermittent 808-style kick, hi-hats, occasional snare and ride cymbal at 110–130 BPM. Warm, inviting harmony is the guiding reference: the bell-and-organ arrangement from the earlier 110–130 BPM version, rather than the later four-bell texture.
 
 Open Modular develops separately from [Open](https://github.com/Stereo-Images/open). The original player and its two-track release remain unchanged.
 
@@ -24,9 +24,9 @@ Use the same desktop browser, profile, and site for all windows. Root tuning is 
 
 ## Reference arrangement
 
-New performances use **score format 44**; the public project version remains **v0.1.0**. The format-35 bell-and-organ instruments and register underpin a recurring chord form, with separate drummer controls. The reference recording is *Open_Modular_110_130_BPM_10min.wav*. Its exact saved score was not available; this restores the generating arrangement, not a claim of reproducing its particular random performance.
+New performances use **score format 45**; the public project version remains **v0.1.0**. The format-35 bell-and-organ instruments and register underpin a recurring chord form, with separate drummer controls. The reference recording is *Open_Modular_110_130_BPM_10min.wav*. Its exact saved score was not available; this restores the generating arrangement, not a claim of reproducing its particular random performance.
 
-The single lead bell stays within **220–415.3 Hz** and never strikes the same pitch more than **four consecutive times**. It retains a **5 ms attack**, the earlier pitch-relative low-pass filter, and evolving FM envelope. Dry lead notes do not overlap. Up to three softer organ voices support it, avoiding duplicate upper pitch classes and semitone clusters; bass can descend to approximately **E1 (41.2 Hz)**. Each study chooses a recurring four-chord path through Imaj9, ii9, IVmaj9 and vi9. Compatible bass pivots use contrasting roots from the original arrangement.
+The single lead bell stays within **220–415.3 Hz** and never strikes the same pitch more than **four consecutive times**. It retains a **5 ms attack**, the earlier pitch-relative low-pass filter, and evolving FM envelope. Dry lead notes do not overlap. Bell, organ and bass attacks share the drum clock: they fall on beats or eighth-note offbeats, including delayed bass entries. Block lengths follow that grid, while the warm envelopes and full room decays remain. The clock continues during drum rests, and tempo changes begin at shared beat boundaries. Up to three softer organ voices support it, avoiding duplicate upper pitch classes and semitone clusters; bass can descend to approximately **E1 (41.2 Hz)**. Each study chooses a recurring four-chord path through Imaj9, ii9, IVmaj9 and vi9. Compatible bass pivots use contrasting roots from the original arrangement.
 
 Each organ voice keeps its own registration, stereo position, slow flange, partially wet filter movement and air. Its original envelope and level remain beneath the bell. The spectral room retains long decays, with no added limiter or normalization.
 
@@ -36,7 +36,13 @@ The four-chord sequence repeats throughout the study; Long holds each harmony fo
 
 ## Drum windows and room motion
 
-The optional drummer follows the reference's seeded **110–130 BPM** passages, with tempo fixed within each passage. Harmony influences kit density. The 808-style kit uses a muffled four-on-the-floor kick, closed/open metallic hats, and occasional snare punctuation: at most one per eight bars, with an 88% offbeat preference. There are no triplets. A remembered four-bar hat motif develops small variations; eight alternating stereo echoes use a dotted-eighth delay and 38% feedback-equivalent decay. The kick settles at 42 Hz through a flat 190 Hz low-pass, with reduced upper partials and a separate twelve-millisecond attack for definition. The kick has a 4 dB input lift and a fifty-millisecond body shoulder, bringing the pulse forward while keeping hats and snare at their previous levels. Its 0–100% level controls the kit and echoes together over a 20 ms ramp. Without a drummer, the pitched ensemble continues alone.
+The optional drummer follows the reference's seeded **110–130 BPM** passages, with tempo fixed within each passage. Its 808-style kit establishes a dry foreground against the wet bells and organ. The kick lands on every quarter note during its active span. Closed/open metallic hats retain a remembered four-bar motif, with offbeat pickups, brief sixteenth-note flurries and deliberate holes; at most six hats sound per bar. Occasional snare punctuation stays sparse: at most one per eight bars, with an 88% offbeat preference. Drum attacks use exact sixteenth-note subdivisions of the same clock, with no timing jitter or triplets.
+
+Selected eight-bar phrases move from hats to a soft ride cymbal, using a light quarter-note pulse, accents on beats two and four, and occasional offbeat skip notes. Quiet closed hats support beats two and four during those phrases. The ride has a metallic tip attack and a longer, soft wash, stays dry, and rings independently of the open-hat choke. It appears in fuller Short passages and the Long main groove and return; it does not blanket the whole piece.
+
+The muffled kick settles at **42 Hz**, with stronger low harmonics, a flat **240 Hz** low-pass, an **80 ms** body shoulder and a separate **12 ms** attack. Beyond the previous input lift, its dry path gains **6 dB**. Hats gain **14 dB** on their dry path, a brief **6 ms** body shoulder and a small seeded noise component alongside the six-oscillator metallic bank; their high-pass opens to **5.5 kHz**. The shared kit compressor is removed for new performances so the kick does not duck the hat attacks. Gentle saturation still rounds the combined kit peaks.
+
+Eight alternating hat echoes retain their dotted-eighth timing and 38% feedback-equivalent decay. They branch before the new dry gains, making the immediate hits more prominent relative to their echoes. The drummer's **0–100%** level controls the whole kit and echoes together over a **20 ms** ramp. Without a drummer, the pitched ensemble continues alone.
 
 A gentle low-pass strictly **after the shared reverb convolver** adds unsynchronized **0.015–0.035 Hz** motion. Its baseline opens while the actual drum window runs, then dims after the cut, mute or drummer departure, using **12 s opening / 18 s closing time constants**. A subtle **±250 Hz** drift overlays the baseline, keeping the combined cutoff within **1.6–4.5 kHz**. Existing tails continue; the dry bell filter is unchanged. No onset-sampled bell macro brightness is added.
 
@@ -48,7 +54,7 @@ Expand **Keep a performance** in a player to save the captured ensemble score, l
 
 Exports are **44.1 kHz, 16-bit stereo WAV**. Rendering retains the complete room, trimming only final padding below −80 dBFS with at least two seconds beyond the dry notes and the last above-threshold sample. Interior gaps are never trimmed. Supported browsers schedule long exports in small batches and release finished voices. Browsers without offline suspension schedule the score upfront; long exports still require substantial memory.
 
-Saved formats **1–18 and 22–43** retain their historical planners and rendering, including the later four-bell experiments. [Format-38 notes](docs/harmonic-variation.md) and [format-39/40 notes](docs/dub-refinements.md) document those earlier experiments. The separate solo player retains its sound and generator.
+Saved formats **1–18 and 22–44** retain their historical planners and rendering, including the later four-bell experiments. [Format-38 notes](docs/harmonic-variation.md) and [format-39/40 notes](docs/dub-refinements.md) document those earlier experiments. The separate solo player retains its sound and generator.
 
 ## Running locally
 
