@@ -25,7 +25,7 @@ Up to eight windows can participate. Up to four upper voices sound together: **o
 
 Use the same desktop browser, browser profile, and website for all windows. The root tuning is **110–200 Hz** in 1 Hz steps, default **121 Hz**. Use `?room=name` on the launcher for a separate ensemble. This coordinates windows on one computer, not over a network. Desktop shared-worker support and an HTTP(S) page are required.
 
-**Performance length is separate from phrase length.** Short supplies about 90 seconds of entries, Long chooses 10–30 minutes, and Infinite continues until stopped. Individual finite voices finish at a shared boundary near their target; their last sounds and room tails finish naturally. Chord blocks last 1–7 seconds and retain their original free timing; the drums use a steady grid within each passage, at 78–104 BPM. After an update, save the score and reopen all windows to use the same version.
+**Performance length is separate from phrase length.** Short supplies about 90 seconds of entries, Long chooses 10–30 minutes, and Infinite continues until stopped. Individual finite voices finish at a shared boundary near their target; their last sounds and room tails finish naturally. Chord blocks last 1–7 seconds and retain their original free timing; the drums use a steady grid within each passage, at 110–130 BPM. After an update, save the score and reopen all windows to use the same version.
 
 ## Chords and texture
 
@@ -35,14 +35,14 @@ The palette includes major/minor ninths, sixth/ninth chords, and suspended ninth
 
 Current tuning removes triplet flurries: ornaments use only straight or lightly swung sixteenths. The hi-hat high-pass is now **8.5 kHz** (Q 0.6), and the shared reverb return high-pass is **180 Hz**. The dry bells, organ and bass retain their existing processing. A shared drum bus adds gentle saturation (`tanh(1.4x)/1.4`, 2× oversampling) followed by compression: **−24 dB threshold, 1.5:1 ratio, 12 dB knee, 15 ms attack, 120 ms release**, with a **0.63 output trim (about −4 dB)** to offset the native compressor’s internal gain compensation. Earlier saved scores retain their original processing. The historical rhythm details below describe format 33; new format-34 performances replace its triplets with sixteenths.
 
-The kit stays in **4/4**, with one **78–104 BPM** clock per drum window. Harmony never speeds up or slows down a running window. At the entrance, the conductor reads the actual harmony, bell register and brightness, and bass register, then chooses a seeded integer tempo from this table:
+The kit stays in **4/4**, with one **110–130 BPM** clock per drum window. Harmony never speeds up or slows down a running window. At the entrance, the conductor reads the actual harmony, bell register and brightness, and bass register, then chooses a seeded integer tempo from this table:
 
 | Harmony and register at entry | Tempo band |
 | --- | --- |
-| Settled I/IV color, bell below 330 Hz and bass at or below 75 Hz | 78–84 BPM |
-| Other settled I/IV color | 84–92 BPM |
-| Unsettled color, bell at least 330 Hz and brightness at least 0.55 | 96–104 BPM |
-| Other minor, suspended, or moving color | 88–98 BPM |
+| Settled I/IV color, bell below 330 Hz and bass at or below 75 Hz | 110–114 BPM |
+| Other settled I/IV color | 115–121 BPM |
+| Unsettled color, bell at least 330 Hz and brightness at least 0.55 | 124–130 BPM |
+| Other minor, suspended, or moving color | 118–126 BPM |
 
 When the band allows it, the next window differs from the previous one by at least 4 BPM. The same performance seed and players reproduce these decisions. The next **bar**, rather than the audio clock, responds to harmony within a window:
 
@@ -60,7 +60,7 @@ Closed and open hats share six square oscillators at 205, 304, 370, 523, 541, an
 
 The kick is dry. Hats use a 5% reflection at 29 ms, low-passed at 5.5 kHz, plus dotted-eighth ping-pong echoes: 0.75 beat per crossing, 24% first return, 38% level retained per repeat, stereo positions −0.6/+0.6, and an 8 kHz low-pass on every pass. Eight cascaded repeats reproduce this feedback decay with a final 25 ms fade. The graph has no feedback cycle, preserving repeat timing in offline exports. Every echo follows its own window BPM; the silent gap clears the tails before a new tempo starts. Neither drum voice uses the large bell convolver.
 
-Drum windows begin exactly on a bass arrival, first eligible after 1:46 in Long/Infinite or 0:14 in Short. Solo performances use a bell arrival. A seeded 80–120 second silence must pass before the next entrance. Most windows last up to 24 bars (18 in Short); the cut window has up to 90 seconds to find its exit. The four characters repeat over longer performances:
+Drum windows begin exactly on a bass arrival, first eligible after 1:46 in Long/Infinite or 0:14 in Short. Solo performances use a bell arrival. A seeded 80–120 second silence must pass before the next entrance. Most windows last 24 bars (25 at the fastest tempos to retain at least 45 seconds; 18 in Short); the cut window has up to 90 seconds to find its exit. The four characters repeat over longer performances:
 
 | Window | Hat accent gain | Activity change from harmonic baseline | Kick gain |
 | --- | --- | --- | --- |
