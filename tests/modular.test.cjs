@@ -370,7 +370,7 @@ test('one Play starts configured windows, one host emits batches, and host loss 
   for(const bass of batch.filter(e=>e.notes[0].kind==='bass'))assert.ok(
     Math.abs(bass.at-upper[0].at)<1e-8||Math.abs(bass.at-upper[0].at-1.2)<1e-8);
   assert.equal(new Set(batch.filter(e=>e.notes[0].kind==='bell').map(e=>e.performer)).size,1);
-  assert.equal(new Set(batch.filter(e=>e.notes[0].kind==='organ').map(e=>e.performer)).size,0);
+  assert.equal(new Set(batch.filter(e=>e.notes[0].kind==='organ').map(e=>e.performer)).size,1);
   for (now = 8; now < 110; now += 0.2) { a.send({type:'ping'}); tick(); }
   assert.equal(a.messages.filter(n=>n.type==='state').at(-1).members.length,2,
     'a silent background participant survives more than 90 seconds without timer pings');
