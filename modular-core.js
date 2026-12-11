@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 39;
+  const VERSION = 40;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -3180,6 +3180,61 @@
         .filter(e=>e.notes[0].kind!=='voice-damp'||e.notes[0].targets.length);return s;}
   }
 
+  // Format 40 adds production motion without consuming musical random streams.
+  function motionParameters(seed) {
+    const r = random(seed ^ 0x4d4f544e);
+    return { wetRate: .015 + r() * .02, wetPhase: r() * Math.PI * 2,
+      macroPeriod: 60 + r() * 120, macroPhase: r() * Math.PI * 2,
+      hatPeriod: 40 + r() * 40, hatPhase: r() * Math.PI * 2, hatDepth: .08 + r() * .02 };
+  }
+  function motionLevel(m, elapsed = 0) {
+    return m.target + (m.level - m.target) * Math.exp(-Math.max(0, elapsed) / (m.target ? 12 : 18));
+  }
+  function motionWetCutoff(m, elapsed = 0) {
+    const p = motionParameters(m.seed);
+    return 1850 + 2400 * motionLevel(m, elapsed) +
+      250 * Math.sin(2 * Math.PI * p.wetRate * (m.clock + elapsed) + p.wetPhase);
+  }
+  function motionHatCutoff(m) {
+    const p = motionParameters(m.seed);
+    return 10000 * (1 + p.hatDepth * Math.sin(2 * Math.PI * m.clock / p.hatPeriod + p.hatPhase));
+  }
+  class MovingDubEnsemble extends DubEnsemble {
+    motionAt(at) {
+      const changes = this.drumWindows.flatMap(w => [{ at: w.start, window: true }, { at: w.end, window: false }]);
+      changes.push(...this.kitLevelHistory.map(e => ({ at: e.at, audible: e.notes[0].level > 0 })));
+      changes.sort((a,b) => a.at - b.at);
+      let level = 0, target = 0, time = this.origin, active = false, audible = false;
+      for (const c of changes) {
+        if (c.at > at) break;
+        level = motionLevel({ level, target }, c.at - time); time = c.at;
+        if (c.window !== undefined) active = c.window;
+        if (c.audible !== undefined) audible = c.audible;
+        target = active && audible ? 1 : 0;
+      }
+      return { seed: this.seed, clock: Math.max(0, at - this.origin),
+        level: motionLevel({ level, target }, at - time), target };
+    }
+    leave(id, now) {
+      if (this.drummer?.id === id && this.drumWindow) this.drumWindow.end = Math.min(this.drumWindow.end, now + .3);
+      super.leave(id, now);
+    }
+    plan(now) {
+      const result = super.plan(now);
+      for (const e of result.events) {
+        if (e.spectralMotion) continue;
+        const m = e.spectralMotion = this.motionAt(e.at), p = motionParameters(this.seed);
+        for (const n of e.notes) if (n.kind === 'bell') {
+          const wave = .5 + .5 * Math.sin(2 * Math.PI * m.clock / p.macroPeriod + p.macroPhase);
+          n.dub.cutoff = clamp(n.dub.cutoff * (.82 + .36 * wave) * (.85 + .3 * m.level), 950, 4200);
+        }
+      }
+      return result;
+    }
+    exportRecipe() { return { ...super.exportRecipe(), planner: 'moving-dub-ensemble' }; }
+    snapshot(now) { return { ...super.snapshot(now), version: 40 }; }
+  }
+
   class GranularLeadOrganEnsemble extends ScaleLeadOrganEnsemble {
     constructor(options) {
       super(options);
@@ -3247,11 +3302,11 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, VERSION].includes(input.version) ||
+    if (!input || input.format !== "open-modular" || ![1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, VERSION].includes(input.version) ||
         !seed(input.seed) || !validTone(input.tone, input.version) ||
         !Array.isArray(input.events) || !input.events.length ||
         input.events.length > (input.version >= 18 ? 9200 : input.version >= 4 ? MAX_EVENTS : input.version === 3 ? 2048 : 512)) fail();
-    if(input.version===39&&(!Number.isInteger(input.masterBpm)||!number(input.masterBpm,86,96)))fail();
+    if(input.version>=39&&(!Number.isInteger(input.masterBpm)||!number(input.masterBpm,86,96)))fail();
     const scale = registerScale(input.version);
     let previous = -1, lastGranular = -Infinity, granularCount = 0;
     const attacks = [];
@@ -3264,12 +3319,12 @@
       if (attacks.length >= (input.version >= 31 ? 360 : input.version >= 18 ? 300 : input.version >= 4 ? MAX_ATTACKS : input.version === 3 ? 64 : 15)) fail();
       attacks.push(e.time);
       const notes = e.notes.map((n, j) => {
-        if(input.version===39&&n?.kind==='voice-damp'){
+        if(input.version>=39&&n?.kind==='voice-damp'){
           if(e.notes.length!==1||!number(n.duration,1.5,2.2)||n.cutoff!==280||!Array.isArray(n.targets)||
             !n.targets.length||n.targets.length>8||n.targets.some(id=>typeof id!=='string'||!/^v\d{1,6}$/.test(id)))fail();
           return {kind:'voice-damp',duration:n.duration,targets:[...new Set(n.targets)],cutoff:n.cutoff};
         }
-        if(input.version===39&&['bell','bass'].includes(n?.kind)){
+        if(input.version>=39&&['bell','bass'].includes(n?.kind)){
           const bass=n.kind==='bass',d=n.dub,p=n.production;
           if(e.notes.length!==1||typeof n.voiceId!=='string'||!/^v\d{1,6}$/.test(n.voiceId)||
             !number(n.freq,bass?DUB.bassMin:DUB.upperMin+.00001,bass?DUB.bassMax:DUB.upperMax)||
@@ -3287,7 +3342,7 @@
             production:{panStart:p.panStart,panEnd:p.panEnd,brightness:.5,roomSend:p.roomSend},
             dub:Object.fromEntries(['attack','release','body','ratio','index','cutoff','transientRatio','transientIndex','transientDecay','transientRelease','panDrift'].map(k=>[k,d[k]]))};
         }
-        if(input.version===39&&!['kick','hat','kit-stop','kit-level'].includes(n?.kind))fail();
+        if(input.version>=39&&!['kick','hat','kit-stop','kit-level'].includes(n?.kind))fail();
         if(input.version>=36&&n?.kind==='kit-level'){if(e.notes.length!==1||n.duration!==.02||!number(n.level,0,1))fail();return {kind:'kit-level',duration:.02,level:n.level};}
         if(input.version>=28&&n?.kind==='kit-stop'){if(e.notes.length!==1||n.duration!==.005)fail();return {kind:'kit-stop',duration:.005};}
         if(input.version>=37&&n?.kind==='snare'){
@@ -3295,7 +3350,7 @@
           return {kind:'snare',duration:n.duration,velocity:n.velocity,open:false,choke:.012,pan:n.pan,cutoff:4500,bpm:n.bpm,windowGain:n.windowGain??1};
         }
         if (input.version >= 27 && ['kick','hat'].includes(n?.kind)) {
-          if(input.version===39&&(n.bpm!==input.masterBpm||n.kind==='kick'&&!number(n.cutoff,120,160)||
+          if(input.version>=39&&(n.bpm!==input.masterBpm||n.kind==='kick'&&!number(n.cutoff,120,160)||
             n.kind==='hat'&&(!number(n.velocity,.15,.28)&&!number(n.velocity,.75,1))))fail();
           if(e.notes.length!==1 || !number(n.duration,.005,.5) || !number(n.velocity,.15,1) || typeof n.open!=='boolean' || !number(n.choke,.01,.015) || !number(n.pan,-.5,.5) || !number(n.cutoff,n.kind==='kick'?120:6500,n.kind==='kick'?(input.version>=32?360:180):input.version>=28?12000:8500))fail();
           if(n.windowGain!==undefined&&!number(n.windowGain,.05,1))fail();
@@ -3426,10 +3481,17 @@
         }
         return clean;
       });
-      return { id: i + 1, time: e.time, seed: e.seed, performer: e.performer,
+      let motion;
+      if (input.version >= 40) {
+        const m = e.spectralMotion;
+        if (!m || m.seed !== input.seed || !number(m.clock, 0, 1e9) ||
+            !number(m.level, 0, 1) || ![0,1].includes(m.target)) fail();
+        motion = { seed: m.seed, clock: m.clock, level: m.level, target: m.target };
+      }
+      return { ...(motion ? { spectralMotion: motion } : {}), id: i + 1, time: e.time, seed: e.seed, performer: e.performer,
         ending: e.ending === true, notes };
     });
-    if(input.version===39){
+    if(input.version>=39){
       // Include wet tails: imported scores cannot bypass the conductor.
       const groups=new Map();
       for(const e of events)for(const n of e.notes){
@@ -3455,10 +3517,10 @@
       }
     }
     return { format: "open-modular", version: input.version, seed: input.seed, tone: input.tone,
-      ...(input.version===39?{masterBpm:input.masterBpm}:{}),events };
+      ...(input.version>=39?{masterBpm:input.masterBpm}:{}),events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, HarmonicEnsemble, DubEnsemble, DUB, dubTone, dubClash, dubVoicings, openBellTimbre, openBellGesture, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, HarmonicEnsemble, DubEnsemble, MovingDubEnsemble, motionParameters, motionLevel, motionWetCutoff, motionHatCutoff, DUB, dubTone, dubClash, dubVoicings, openBellTimbre, openBellGesture, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

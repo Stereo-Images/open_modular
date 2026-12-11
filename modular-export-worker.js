@@ -1,12 +1,13 @@
 /* Compose away from the live coordinator and audio/UI threads. */
 "use strict";
-importScripts("modular-core.js?v=modular-49");
+importScripts("modular-core.js?v=modular-50");
 self.onmessage = ({ data }) => {
   try {
     // Historical handoffs reserve a closing minute; blocks reserve the final room tail.
     const legacy = data.planner === "handoff";
     const leadOrgan = data.planner === "lead-organ";
     const scaleLead = data.planner === "scale-lead-organ";
+    const moving = data.planner === "moving-dub-ensemble";
     const dub = data.planner === "dub-ensemble";
     const harmonic = data.planner === "harmonic-ensemble";
     const structured = data.planner === "structured-ensemble";
@@ -23,13 +24,13 @@ self.onmessage = ({ data }) => {
     const rich = data.planner === "rich-phrases";
     const remembering = data.planner === "remembering-phrases";
     const granular = data.planner === "granular-lead-organ";
-    const Planner = dub ? OpenModular.DubEnsemble : harmonic ? OpenModular.HarmonicEnsemble : structured ? OpenModular.StructuredEnsemble : separate ? OpenModular.DrummerEnsemble : faster ? OpenModular.FasterKitEnsemble : straight ? OpenModular.StraightKitEnsemble : dynamic ? OpenModular.DynamicKitEnsemble : groove ? OpenModular.GrooveKitEnsemble : responsive ? OpenModular.ResponsiveKitEnsemble : kit808 ? OpenModular.TR808KitEnsemble : seededTempo ? OpenModular.SeedTempoKitEnsemble : steady ? OpenModular.SteadyKitEnsemble : luminous ? OpenModular.LuminousEnsemble : rich ? OpenModular.RichPhraseEnsemble : remembering ? OpenModular.RememberingEnsemble : granular ? OpenModular.GranularLeadOrganEnsemble : scaleLead ? OpenModular.ScaleLeadOrganEnsemble : leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
+    const Planner = moving ? OpenModular.MovingDubEnsemble : dub ? OpenModular.DubEnsemble : harmonic ? OpenModular.HarmonicEnsemble : structured ? OpenModular.StructuredEnsemble : separate ? OpenModular.DrummerEnsemble : faster ? OpenModular.FasterKitEnsemble : straight ? OpenModular.StraightKitEnsemble : dynamic ? OpenModular.DynamicKitEnsemble : groove ? OpenModular.GrooveKitEnsemble : responsive ? OpenModular.ResponsiveKitEnsemble : kit808 ? OpenModular.TR808KitEnsemble : seededTempo ? OpenModular.SeedTempoKitEnsemble : steady ? OpenModular.SteadyKitEnsemble : luminous ? OpenModular.LuminousEnsemble : rich ? OpenModular.RichPhraseEnsemble : remembering ? OpenModular.RememberingEnsemble : granular ? OpenModular.GranularLeadOrganEnsemble : scaleLead ? OpenModular.ScaleLeadOrganEnsemble : leadOrgan ? OpenModular.LeadOrganEnsemble : legacy ? OpenModular.Ensemble : OpenModular.BlockEnsemble;
     const ensemble = new Planner({ seed: data.seed, tone: data.tone, now: 0, durationLimit: legacy ? 1740 : 1770 });
     for (const player of data.players) {
       ensemble.join(player.id, { seed: player.seed, length: player.length, now: 0 });
 
     }
-    if((separate || structured || harmonic || dub) && data.drummer) ensemble.join(data.drummer.id,{...data.drummer,now:0});
+    if((separate || structured || harmonic || dub || moving) && data.drummer) ensemble.join(data.drummer.id,{...data.drummer,now:0});
     const events = [];
     for (let tick = 0; tick <= 9000 && ensemble.members.size; tick++) {
       const now = tick / 5;
@@ -37,10 +38,10 @@ self.onmessage = ({ data }) => {
     }
     if (!events.length) throw Error("No notes were generated.");
     const included = events.filter(e => e.at <= 1800);
-    if(steady || seededTempo || kit808 || responsive || groove || dynamic || straight || faster || separate || structured || harmonic || dub) included.sort((a,b)=>a.at-b.at||a.id-b.id);
+    if(steady || seededTempo || kit808 || responsive || groove || dynamic || straight || faster || separate || structured || harmonic || dub || moving) included.sort((a,b)=>a.at-b.at||a.id-b.id);
     const origin = included[0].at;
-    const score = { format: "open-modular", version: dub ? 39 : harmonic ? 38 : structured ? 37 : separate ? 36 : faster ? 35 : straight ? 34 : dynamic ? 33 : groove ? 32 : responsive ? 31 : kit808 ? 30 : seededTempo ? 29 : steady ? 28 : luminous ? 27 : rich ? 26 : remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
-      ...(dub ? { masterBpm: ensemble.masterBpm } : {}),
+    const score = { format: "open-modular", version: moving ? 40 : dub ? 39 : harmonic ? 38 : structured ? 37 : separate ? 36 : faster ? 35 : straight ? 34 : dynamic ? 33 : groove ? 32 : responsive ? 31 : kit808 ? 30 : seededTempo ? 29 : steady ? 28 : luminous ? 27 : rich ? 26 : remembering ? 25 : granular ? 24 : scaleLead ? 23 : leadOrgan ? 22 : legacy ? 17 : 18, seed: data.seed, tone: data.tone,
+      ...((dub || moving) ? { masterBpm: ensemble.masterBpm } : {}),
       events: included.map(({ at, ...event }) => ({ ...event, time: at - origin })) };
     self.postMessage({ score: OpenModular.validateScore(score) });
   } catch (error) { self.postMessage({ error: error.message }); }

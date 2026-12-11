@@ -30,7 +30,7 @@ Use the same desktop browser, browser profile, and website for all windows. The 
 
 ## Harmony and recognizable returns
 
-New performances use **score format 39**. The consonant chord vocabulary and related-key routes come from the four-window format-38 arrangement: major sevenths/ninths, minor sevenths/ninths, sixth/ninth chords and suspended ninths. Short visits home and a neighboring key; Long develops four related tonal centers before returning home.
+New performances use **score format 40**. The consonant chord vocabulary and related-key routes come from the four-window format-38 arrangement: major sevenths/ninths, minor sevenths/ninths, sixth/ninth chords and suspended ninths. Short visits home and a neighboring key; Long develops four related tonal centers before returning home.
 
 Within a tonal chapter, a two-harmony cell is stated and repeated with fresh bell gestures, then the existing progression advances. Open voicings have a seeded **12–24 second hold target**; a compatible bass pivot can reframe the ringing upper notes. Recollection and coda bring back the opening voicings. Addition and subtraction support these harmonic returns; they are not the principal form.
 
@@ -61,6 +61,12 @@ The kick uses a pitch-swept sine through a **120–160 Hz low-pass**. Metallic h
 
 Hats bypass the bell convolver. They retain a **5%** tight reflection and the existing dotted-eighth ping-pong delay: 0.75 beat per crossing, 24% first return, 38% retention, eight bounded repeats. The kit's existing gentle saturation, 1.5:1 compression and output trim remain. The drummer level controls the complete kit and its echoes after processing, with a 20 ms smoothing ramp. The master retains headroom and has no added limiter.
 
+New performances add slow, seeded filter movement. A gentle low-pass **strictly after each bell convolver** combines a **0.015–0.035 Hz** drift (about 29–67 seconds) with the drum passages. The room opens toward a brighter baseline while the beat runs and darkens after its actual cut or ending, including mute and drummer-window closure. Opening and closing use **12- and 18-second time constants**; existing tails continue. The combined cutoff stays within **1.6–4.5 kHz**, with a subtle ±250 Hz drift around the moving baseline.
+
+Each bell samples a separate **60–180 second** brightness wave and the current drum-linked room contour at its onset. Its resulting **950–4200 Hz** cutoff then stays fixed through the note; the bass retains its previous filtering. Dry hats sample a **40–80 second** wave that moves their 10 kHz band-pass center by a seeded **±8–10%**. These waves run independently of BPM and keep their phase through silent passages. The two moving low-passes use Web Audio Q **−3.1 dB** to avoid resonant emphasis; the hat band-pass uses **Q 0.65**.
+
+Motion is saved with the score, including its original clock and room brightness, so replay and WAV export reproduce it. Saved format-39 scores keep their fixed filters. The public version remains **v0.1.0**.
+
 All synthesis is native Web Audio. Live playback, score replay and offline export use the same serialized sound parameters, envelopes, filtering, panning and room. Musical events use the audio clock; worker timers only replenish the lookahead queue.
 
 ## Keeping a performance
@@ -75,7 +81,7 @@ Keep the **JSON** to reproduce a performance. An ensemble seed alone does not de
 
 Full exports produce 16-bit stereo WAV at 44.1 kHz. Long exports cap entries at about 29½ minutes, then retain the full final room tail. Short exports use the same seeded 3–4 minute target as live playback. Historical saved scores remain replayable, including captures originally made with Infinite. Rendering finishes the complete room before removing only final padding below −80 dBFS, retaining two seconds beyond the last above-threshold sample and at least two seconds beyond the dry notes. Interior gaps are never trimmed. Format-25 and newer exports schedule in small batches when the browser supports offline suspension, disconnecting finished voices while keeping the same room impulse and continuous modulation clocks. Browsers without that API schedule the complete score upfront. The complete audio buffer is still required, so long exports need substantial memory. Format 39 also renders independently controllable wet returns for the pitched voices; exports can take longer than playback on slower machines.
 
-New performances use **score format 39**; the project remains **v0.1.0**. Saved formats 1–18 and 22–38 retain their recorded pitches, timing, envelopes, and rendering behavior, including granular passages in saved format-24 scores. Historical chord-block, initial bell-and-organ, format-23 melodic, format-25 phrase, granular, and handoff recipes retain their planners; the latter is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
+New performances use **score format 40**; the project remains **v0.1.0**. Saved formats 1–18 and 22–39 retain their recorded pitches, timing, envelopes, and rendering behavior, including granular passages in saved format-24 scores. Historical chord-block, initial bell-and-organ, format-23 melodic, format-25 phrase, granular, and handoff recipes retain their planners; the latter is documented in [the format-17 notes](docs/handoff-v17.md). The separate solo player retains its generator and sound.
 
 ## Running locally
 
@@ -110,6 +116,6 @@ Format 32 brings the kick forward, adds bounded stereo feedback delay to the hat
 
 ### Separate drummer and exports
 
-New performances use score format 39. The optional drummer follows the passages described above, with one seeded 86–96 BPM clock for the entire piece. Its level is smoothed over 20 ms after the drum compressor, including the hi-hat delay returns. 100% preserves the previous mix; it adds no extra boost. The common audio host still renders every part to keep the ensemble synchronized.
+New performances use score format 40. The optional drummer follows the passages described above, with one seeded 86–96 BPM clock for the entire piece. Its level is smoothed over 20 ms after the drum compressor, including the hi-hat delay returns. 100% preserves the previous mix; it adds no extra boost. The common audio host still renders every part to keep the ensemble synchronized.
 
 Saved ensemble scores retain drummer participation and level changes as heard. Full-performance WAV generation creates a complete arrangement for the participating group at its current drummer level (or the last group when stopped). Without a drummer, new exports contain only the pitched ensemble. Historical scores retain their original embedded kit.

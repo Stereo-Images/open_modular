@@ -260,7 +260,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(39);
+  expect(score.version).toBe(40);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'bass', 'kick', 'hat','voice-damp']) expect(kinds.has(kind)).toBe(true);
@@ -707,11 +707,11 @@ test('native varied bells export reproducibly with swelled and metallic attacks 
  console.log('Varied bell WAV',{duration,peak,diff,endpoint});
 });
 
-test('native dub bells, bass pivots, wet-tail grooming and choked kit export reproducibly',async({page})=>{
+for(const version of [39,40])test(`native dub format ${version} wet motion, tail grooming and choked kit export reproducibly`,async({page})=>{
  // Independent long room returns make this deliberately heavier than the
  // historical single-convolver render, especially on shared CI machines.
  test.setTimeout(480000);await open(page,'dub-native-export');
- const score=require('../fixtures/dub-score.cjs')();
+ const score=require('../fixtures/dub-score.cjs')(version);
  const load=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'dub.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});await expect(page.locator('#exportScore')).toBeEnabled();};
  const render=async()=>{const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
  await load();const a=await render();await page.reload();await load();const b=await render();

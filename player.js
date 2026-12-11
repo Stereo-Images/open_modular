@@ -1630,7 +1630,7 @@
       const high=own(ctx.createBiquadFilter());high.type='highpass';high.frequency.value=note.kitPolish?8500:note.kit808?7000:3400;high.Q.value=.6;high.connect(filter);
       const mix=own(ctx.createGain());mix.gain.value=note.kit808?.65:.13;
       if(note.kit808){
-        const band=own(ctx.createBiquadFilter());band.type='bandpass';band.frequency.value=10000;band.Q.value=.65;
+        const band=own(ctx.createBiquadFilter());band.type='bandpass';band.frequency.value=note.motion?window.OpenModular.motionHatCutoff(note.motion):10000;band.Q.value=.65;
         mix.connect(band);band.connect(high);
       } else mix.connect(high);
       const frequencies=note.kit808?[205,304,370,523,541,800]:[1,1.342,1.781,2.113,2.537,2.913].map(r=>2053*r);
@@ -1716,7 +1716,7 @@
       low.connect(high);high.connect(returned);returned.connect(mix);dry.connect(mix);
       const groom=own(ctx.createBiquadFilter()),gain=own(ctx.createGain());groom.type='lowpass';groom.frequency.value=16000;groom.Q.value=0;
       mix.connect(groom);groom.connect(gain);gain.connect(destination);
-      bank={dry,wet,groom,gain,nodes,sources:[],until:time,registration:null};room.banks.set(note.voiceId,bank);
+      bank={dry,wet,low,groom,gain,nodes,sources:[],until:time,registration:null};room.banks.set(note.voiceId,bank);
       // Unbatched test/export contexts still own their complete graph.
       if(ctx!==audioContext&&!offlineVoices.has(ctx))state.nodes.push(...nodes);
     }
@@ -1726,10 +1726,30 @@
     bank.gain.gain.linearRampToValueAtTime(1,time+.01);
     bank.gain.gain.setValueAtTime(1,until-.02);bank.gain.gain.linearRampToValueAtTime(0,until);
     bank.until=until;
+    if(note.motion)automateRoomMotion(bank,note.motion,time);
     if(!bank.registration)bank.registration=registerVoice(ctx,bank.nodes,until,false);
     bank.registration.releaseAt=until+(offlineVoices.has(ctx)?1:.1);
     return bank;
   }
+  // Only the post-convolver low-pass moves. Half-second audio-clock ramps
+  // approximate the glacial sine without timers, steps, or dry-path sweeps.
+  function automateRoomMotion(bank, motion, time) {
+    if (bank.until <= time) return;
+    const previous = bank.motionAutomation;
+    if (previous && previous.motion.target === motion.target && previous.until >= bank.until &&
+        Math.abs(window.OpenModular.motionLevel(previous.motion, time - previous.time) - motion.level) < 1e-9 &&
+        Math.abs((previous.time - previous.motion.clock) - (time - motion.clock)) < 1e-8) return;
+    bank.motionAutomation = { motion, time, until: bank.until };
+    const param = bank.low.frequency;
+    param.cancelScheduledValues(time);
+    param.setValueAtTime(window.OpenModular.motionWetCutoff(motion), time);
+    for (let t = time + .5; t < bank.until; t += .5)
+      param.linearRampToValueAtTime(window.OpenModular.motionWetCutoff(motion, t - time), t);
+    param.linearRampToValueAtTime(window.OpenModular.motionWetCutoff(motion, bank.until - time), bank.until);
+    // Web Audio low/high-pass Q uses dB. -3.1 dB avoids a resonant bump.
+    bank.low.Q.value = -3.1;
+  }
+
   function scheduleDubTone(ctx,destination,note,time){
     const bank=dubRoomBank(ctx,destination,note,time),d=note.dub,end=time+note.duration;
     const nodes=[],sources=[],own=n=>{nodes.push(trackNode(ctx,n));return n;};
@@ -1745,7 +1765,7 @@
     amp.gain.exponentialRampToValueAtTime(Math.max(.000001,note.volume*d.body),shoulder);
     amp.gain.exponentialRampToValueAtTime(Math.max(.000001,note.volume*d.body*.12),end-d.release);
     amp.gain.linearRampToValueAtTime(0,end);
-    filter.type='lowpass';filter.frequency.value=d.cutoff;filter.Q.value=0;
+    filter.type='lowpass';filter.frequency.value=d.cutoff;filter.Q.value=note.motion?-3.1:0;
     carrier.connect(amp);amp.connect(filter);
     const pan=own(ctx.createStereoPanner()),level=own(ctx.createGain()),send=own(ctx.createGain());
     pan.pan.setValueAtTime(note.production.panStart,time);pan.pan.linearRampToValueAtTime(note.production.panEnd,end);
@@ -1783,6 +1803,8 @@
   function renderGroup(ctx, master, wetSend, group, origin) {
     for (const note of group.notes) {
       const time = origin + note.time;
+      if(note.motion)for(const bank of spatialStates.get(ctx).dubRoom.banks.values())
+        automateRoomMotion(bank,note.motion,time);
       if(note.kind==='voice-damp')scheduleDubDamp(ctx,note,time);
       else if(note.dub)scheduleDubTone(ctx,master,note,time);
       else if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || (note.kind === "kit-stop" || note.kind === "kit-level")) {
@@ -2197,6 +2219,7 @@
         0.12 + color() * 0.06, 0.04 + color() * 0.025, 0.025 + color() * 0.015];
       const organFilter = { start: 1200 + color() * 400, peak: 1700 + color() * 400, end: 900 + color() * 400 };
       return { time, ending: false, notes: event.notes.map(note => {
+        if(version>=40)note={...note,motion:event.spectralMotion};
         if(version>=39&&(note.kind==='voice-damp'||note.dub))return {...note,time};
         if (note.kind === "kick" || note.kind === "hat" || note.kind === "snare" || (note.kind === "kit-stop" || note.kind === "kit-level")) return {...note,time,noiseSeed:event.seed,kitDub:version>=39,kitPolish:version>=34,kitGroove:version>=32,kit808:version>=30,kitDelay:version>=28,kitBeat:60/(note.bpm??window.OpenModular.STEADY_KIT_BPM??90)};
         if (note.kind === "granular") return { kind: "granular", time, duration: note.duration,

@@ -1,5 +1,5 @@
 const core=require('../../modular-core');
-module.exports=()=>{
+module.exports=(version=39)=>{
  const events=[],add=(time,performer,seed,note)=>events.push({time,performer,seed,notes:[note]});
  const tone=(time,semi,voiceId,performer,seed,bass=false)=>{
   const freq=121*2**(semi/12),duration=6,dub=core.dubTone(seed,freq,duration,bass);
@@ -16,5 +16,10 @@ module.exports=()=>{
  add(1,'d',83,{kind:'kick',bpm:94,duration:.42,velocity:.58,open:false,choke:.012,pan:0,cutoff:140});
  add(1.2,'d',0,{kind:'kit-stop',duration:.005});
  events.sort((a,b)=>a.time-b.time);
- return core.validateScore({format:'open-modular',version:39,seed:42,tone:121,masterBpm:94,events});
+ if(version===40)for(const e of events){
+  const level=e.time<.75?0:e.time<1.2?1-Math.exp(-(e.time-.75)/12):
+    (1-Math.exp(-.45/12))*Math.exp(-(e.time-1.2)/18);
+  e.spectralMotion={seed:42,clock:e.time,level,target:e.time>=.75&&e.time<1.2?1:0};
+ }
+ return core.validateScore({format:'open-modular',version,seed:42,tone:121,masterBpm:94,events});
 };

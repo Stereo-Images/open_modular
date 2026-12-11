@@ -198,13 +198,26 @@ function modularAudioHarness() {
   return h;
 }
 
-test('format-39 FM transients stop by 180 ms, wet tails groom to zero, and live/export agree',async()=>{
- const score=require('./fixtures/dub-score.cjs')(),live=modularAudioHarness(),offline=modularAudioHarness();
- await live.sandbox.OpenModularAudio.start(42,39);
+for(const version of [39,40])test(`format-${version} FM transients, wet motion and grooming agree in live/export`,async()=>{
+ const score=require('./fixtures/dub-score.cjs')(version),live=modularAudioHarness(),offline=modularAudioHarness();
+ await live.sandbox.OpenModularAudio.start(42,version);
  for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;
   assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:2.5+e.time}));}
  const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
  assert.deepEqual(voiceControls(live.contexts[0],2.5),voiceControls(ctx));
+ if(version===40){
+  const wet=ctx.nodes.filter(n=>n.kind==='convolver').flatMap(n=>n.connections).filter(n=>n.kind==='filter'&&n.frequency.events.length);
+  assert.equal(wet.length,8);
+  for(const n of wet){assert.equal(n.Q.value,-3.1);assert.ok(n.frequency.events.filter(e=>e[0]==='ramp').length>20);
+   assert.ok(n.frequency.events.filter(e=>e[0]==='set'||e[0]==='ramp').every(e=>e[1]>=1600&&e[1]<=4500));}
+  const liveWet=live.contexts[0].nodes.filter(n=>n.kind==='convolver').flatMap(n=>n.connections).filter(n=>n.kind==='filter'&&n.frequency.events.length);
+  const normalize=(nodes,offset)=>nodes.map(n=>n.frequency.events.map(e=>e.map((v,i)=>typeof v==='number'?Math.round((v-((e[0]==='cancel'?i===1:i===2)?offset:0))*1e8)/1e8:v)));
+  assert.deepEqual(normalize(liveWet,2.5),normalize(wet,0));
+  const hats=ctx.nodes.filter(n=>n.kind==='filter'&&n.type==='bandpass'&&n.frequency.value>9000);
+  assert.equal(hats.length,2);assert.notEqual(hats[0].frequency.value,hats[1].frequency.value);
+  const bells=ctx.nodes.filter(n=>n.kind==='filter'&&n.type==='lowpass'&&n.Q.value===-3.1&&!n.frequency.events.length);
+  assert.equal(bells.length,9,'dry cutoff stays fixed through each note');
+ }
  const transients=ctx.nodes.filter(n=>n.kind==='oscillator'&&n.type==='sine'&&n.frequency.value>10&&n.stopTime-n.startTime<=.180001);
  assert.equal(transients.length,7);
  assert.ok(transients.every(n=>n.stopTime-n.startTime>=.09&&n.stopTime-n.startTime<=.180001));
