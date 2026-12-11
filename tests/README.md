@@ -264,3 +264,6 @@ Format 49 restores rootless organ voicing and original articulation across all t
 
 
 Format 50 replaces the late metallic bell variations with a single harmonic bell and a continuously decreasing FM envelope. The complete arrangements are compared with the committed format-49 planner, including all non-bell voices, pitches, timing and level. Tests cover later sections, rotating players, all harmonic routes, Short/Long, multiple roots, live/worker parity and polling. Renderer checks enforce the 2:1 modulation ratio, 0.45 depth, static 1.05 kHz ceiling and absence of renewed FM swells even with imported high-depth fields. The native fixture comes from the second half of Long, and checks replay/export reproducibility and complete tails. These checks establish the signal change, not subjective listening quality.
+
+
+Format 51 restores the complete format-49 bell sound and removes only the ride cymbal. Current scores must equal validated format-49 scores with ride events removed, across all routes, Short/Long, different roots and rosters, polling, live/export recipes and membership changes. Saved format-50 gentle-bell scores remain unchanged. Renderer checks compare the restored voices with format 49, and native export/reload checks use a passage from the second half. The current score validator rejects ride events.

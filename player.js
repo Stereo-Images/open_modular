@@ -636,7 +636,7 @@
       const origin = audioContext.currentTime + 0.05;
       initializeNoteDrift(audioContext, seed);
       if(version>=39&&version<=40)initializeDubRoom(audioContext,reverbNode.buffer,origin);
-      if([41,42,43,44,45,46,47,48,49,50].includes(version))spatialStates.get(audioContext).referenceRoom={low:reverbLP,until:origin};
+      if([41,42,43,44,45,46,47,48,49,50,51].includes(version))spatialStates.get(audioContext).referenceRoom={low:reverbLP,until:origin};
       const sendOutput = highpassOutput(audioContext, reverbSend, highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(reverbPreDelay);
       resonators = createMovingResonators(audioContext, sendOutput, reverbPreDelay, undefined,
@@ -2111,7 +2111,7 @@
       offlineMaster.connect(offlineCtx.destination);
       initializeNoteDrift(offlineCtx, sessionSnapshot.seed);
       if(sessionSnapshot.modular&&sessionSnapshot.version>=39&&sessionSnapshot.version<=40)initializeDubRoom(offlineCtx,offlineReverb.buffer,0,exportDuration);
-      if(sessionSnapshot.modular&&[41,42,43,44,45,46,47,48,49,50].includes(sessionSnapshot.version))spatialStates.get(offlineCtx).referenceRoom={low:offlineReverbLP,until:0};
+      if(sessionSnapshot.modular&&[41,42,43,44,45,46,47,48,49,50,51].includes(sessionSnapshot.version))spatialStates.get(offlineCtx).referenceRoom={low:offlineReverbLP,until:0};
       const sendOutput = highpassOutput(offlineCtx, offlineSend, sessionSnapshot.highpass ? 60 : 0, ownHighpass);
       sendOutput.connect(offlinePreDelay);
       offlineResonators = createMovingResonators(offlineCtx, sendOutput, offlinePreDelay, exportDuration,
@@ -2279,14 +2279,14 @@
       }
     }
     function planEvent(event, time, version = currentVersion) {
-      const softBell = version === 48 || version === 49 || version === 50;
-      const warmBell = version === 49;
+      const softBell = version === 48 || version === 49 || version === 50 || version === 51;
+      const warmBell = version === 49 || version === 51;
       const gentleBell = version === 50;
       const deepKick = version >= 43;
       const forwardKick = version >= 44;
       const foregroundKit = version >= 45;
       const mutedKick = version >= 46;
-      const reference = [41,42,43,44,45,46,47,48,49,50].includes(version);
+      const reference = [41,42,43,44,45,46,47,48,49,50,51].includes(version);
       if(reference)version=version>=42?37:36;
       const random = mulberry32(event.seed);
       const spatial = mulberry32((event.seed ^ 0x57E2E0) >>> 0);

@@ -2161,7 +2161,7 @@ test('reference bell and organ playback keeps legacy voices with wet-only room m
  live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
 });
 
-for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['climate',47],['warm-arc',48],['reference-voicing',49],['gentle-bell',50]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
+for(const [name,version] of [['warm',44],['foreground',45],['muted-kick',46],['climate',47],['warm-arc',48],['reference-voicing',49],['gentle-bell',50],['no-ride',51]]) test(`${name} study bell and organ playback keeps legacy voices with wet-only room motion`,async()=>{
  const score=require(`./fixtures/${name}-score.cjs`)(),live=modularAudioHarness(),offline=modularAudioHarness();
  await live.sandbox.OpenModularAudio.start(42,version);
  for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:e.time+2.5}));}
@@ -2355,4 +2355,16 @@ test('format-50 removes metallic profiles and renewed FM blooms even from import
   }
   ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  }
+});
+
+test('format-51 restores the exact format-49 bell, organ, bass, drums and room automation',async()=>{
+ const fixture=require('./fixtures/no-ride-score.cjs')(),renders=[];
+ for(const version of [49,51]){
+  const h=modularAudioHarness(),pending=h.sandbox.OpenModularAudio.export({...fixture,version}),ctx=h.contexts[0];
+  for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
+  renders.push({voices:voiceControls(ctx),wet:ctx.nodes.filter(n=>n.kind==='convolver').flatMap(n=>n.connections)
+   .filter(n=>n.kind==='filter').map(n=>({type:n.type,q:n.Q.value,frequency:n.frequency.value,automation:n.frequency.events}))});
+  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ }
+ assert.deepEqual(renders[1],renders[0]);
 });
