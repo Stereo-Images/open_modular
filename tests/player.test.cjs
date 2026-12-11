@@ -2163,7 +2163,7 @@ test('reference bell and organ playback keeps legacy voices with wet-only room m
 
 test('warm study bell and organ playback keeps legacy voices with wet-only room motion',async()=>{
  const score=require('./fixtures/warm-score.cjs')(),live=modularAudioHarness(),offline=modularAudioHarness();
- await live.sandbox.OpenModularAudio.start(42,42);
+ await live.sandbox.OpenModularAudio.start(42,43);
  for(const e of score.events){live.contexts[0].currentTime=e.time;live.sandbox.OpenModular.clock=()=>e.time;assert.ok(live.sandbox.OpenModularAudio.schedule({...e,at:e.time+2.5}));}
  const pending=offline.sandbox.OpenModularAudio.export(score),ctx=offline.contexts[0];
  for(const boundary of ctx.suspensions){ctx.currentTime=boundary.time;boundary.resolve();await new Promise(resolve=>setImmediate(resolve));}
@@ -2175,4 +2175,17 @@ test('warm study bell and organ playback keeps legacy voices with wet-only room 
  assert.ok(hats.length);assert.ok(hats.every(n=>n.frequency.value<=11000));
  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
  live.sandbox.OpenModularAudio.stop();live.advance(.2);assert.equal(live.api.state().nodes,0);
+});
+
+test('format-43 kick has deeper filtered body and a short clear transient without changing saved format 42',async()=>{
+ for(const version of [42,43]){
+ const h=modularAudioHarness(),score={format:'open-modular',version,seed:42,tone:121,events:[{time:1,seed:81,performer:'d',spectralMotion:{seed:42,clock:0,level:0,target:1},notes:[{kind:'kick',bpm:120,duration:.42,velocity:.58,open:false,choke:.012,pan:0,cutoff:360}]}]};
+ const pending=h.sandbox.OpenModularAudio.export(score),ctx=h.contexts[0];
+ const body=ctx.nodes.find(n=>n.kind==='oscillator'&&n.type==='sine'&&n.frequency.events.some(e=>e[0]==='set'&&e[1]===150));
+ assert.deepEqual(body.frequency.events.map(e=>e.slice(0,2)),[['set',150],['exp',version===43?52:58],['exp',version===43?42:48]]);
+ assert.equal(body.connections[0].frequency.value,version===43?190:360);
+ if(version===43){assert.equal(body.connections[0].Q.value,-3.1);const attack=ctx.nodes.find(n=>n.kind==='oscillator'&&n.frequency.events.some(e=>e[0]==='set'&&e[1]===800));assert.ok(attack);assert.equal(attack.stopTime,1.012);assert.equal(attack.connections[0].frequency.value,1200);assert.equal(ctx.nodes.filter(n=>n.kind==='oscillator'&&n.startTime===1).length,4);}
+ else assert.equal(ctx.nodes.filter(n=>n.kind==='oscillator'&&n.startTime===1).length,6);
+ ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ }
 });

@@ -260,7 +260,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(42);
+  expect(score.version).toBe(43);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);

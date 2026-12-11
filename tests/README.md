@@ -242,3 +242,5 @@ Format-40 filter motion is covered by `motion.test.cjs`, live/offline automation
 Format 41 reference tests compare pitched notes, timbres and timing directly with the retained format-35 planner. They scan root tunings and seeds for the 415.3 Hz ceiling and four-repeat limit, verify organ support and 110–130 BPM windows, compare live/worker scores, and check live/offline wet-only motion.
 
 Format 42 adds bounded Short/Long durations including tails, repeated four-chord paths, iteration-specific FM colors, rare snare, and native live/offline audio parity using the reference bell filter. Historical format 41 checks remain.
+
+Format 43 deepens and darkens the kick body while separating its brief transient. Tests retain the format-42 kick unchanged and verify the new pitch descent, filtered body and bounded attack.
