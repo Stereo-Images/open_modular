@@ -1711,6 +1711,9 @@
       }
       nodes.push({disconnect(){for(const [gain,param] of modulationTargets){try{gain.disconnect(param);}catch{}}}});
       const reverb=own(ctx.createConvolver());reverb.buffer=room.buffer;pre.connect(reverb);
+      // Disconnecting alone can retain the convolver's large native FFT state.
+      // Clear it only after this generation's final tail/groom has completed.
+      nodes.push({disconnect(){reverb.buffer=null;}});
       const low=own(ctx.createBiquadFilter());low.type='lowpass';low.frequency.value=4200;low.Q.value=.7;reverb.connect(low);
       const high=createHighpass(ctx,180,own),returned=own(ctx.createGain());returned.gain.value=REVERB_RETURN_LEVEL;
       low.connect(high);high.connect(returned);returned.connect(mix);dry.connect(mix);
@@ -2064,14 +2067,16 @@
           while (cursor < sessionSnapshot.groups.length && sessionSnapshot.groups[cursor].time < end)
             renderGroup(offlineCtx, masterInput, offlineSend, sessionSnapshot.groups[cursor++], 0);
         };
-        scheduleUntil(30);
-        for (let boundary = 25; boundary < exportDuration; boundary += 25) {
+        const batchSeconds = sessionSnapshot.version >= 40 ? 5 : 25;
+        const lookaheadSeconds = sessionSnapshot.version >= 40 ? 10 : 30;
+        scheduleUntil(lookaheadSeconds);
+        for (let boundary = batchSeconds; boundary < exportDuration; boundary += batchSeconds) {
           offlineCtx.suspend(boundary).then(() => {
             const voices = offlineVoices.get(offlineCtx);
             for (const voice of voices) if (voice.releaseAt < offlineCtx.currentTime)
               for (const node of voice.nodes) node.disconnect();
             offlineVoices.set(offlineCtx, voices.filter(v => v.releaseAt >= offlineCtx.currentTime));
-            scheduleUntil(boundary + 30);
+            scheduleUntil(boundary + lookaheadSeconds);
             exportStatus(`Rendering WAV · ${Math.floor(100 * boundary / exportDuration)}%`);
             return offlineCtx.resume();
           }).catch(rejectRendering);

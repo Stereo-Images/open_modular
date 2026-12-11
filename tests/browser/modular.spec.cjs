@@ -697,7 +697,9 @@ test('native varied bells export reproducibly with swelled and metallic attacks 
  await open(page,'varied-bell-export');
  const load=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'varied.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});await expect(page.locator('#exportScore')).toBeEnabled();};
  const render=async()=>{const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
- await load();const a=await render();await page.reload();await load();const b=await render();
+ await load();const a=await render();
+ if(version===40)await page.addInitScript(()=>Object.defineProperty(OfflineAudioContext.prototype,'suspend',{value:undefined,configurable:true}));
+ await page.reload();await load();const b=await render();
  expect(a.length).toBe(b.length);expect(a.readUInt32LE(24)).toBe(44100);expect(a.readUInt16LE(22)).toBe(2);
  let peak=0,diff=0;for(let i=44;i<a.length;i+=2){peak=Math.max(peak,Math.abs(a.readInt16LE(i)));diff=Math.max(diff,Math.abs(a.readInt16LE(i)-b.readInt16LE(i)));}
  const duration=(a.length-44)/(44100*4);expect(duration).toBeGreaterThanOrEqual(15);expect(duration).toBeLessThanOrEqual(38.466);
@@ -714,7 +716,9 @@ for(const version of [39,40])test(`native dub format ${version} wet motion, tail
  const score=require('../fixtures/dub-score.cjs')(version);
  const load=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'dub.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});await expect(page.locator('#exportScore')).toBeEnabled();};
  const render=async()=>{const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
- await load();const a=await render();await page.reload();await load();const b=await render();
+ await load();const a=await render();
+ if(version===40)await page.addInitScript(()=>Object.defineProperty(OfflineAudioContext.prototype,'suspend',{value:undefined,configurable:true}));
+ await page.reload();await load();const b=await render();
  expect(a.length).toBe(b.length);expect(a.readUInt32LE(24)).toBe(44100);expect(a.readUInt16LE(22)).toBe(2);
  let peak=0,diff=0;for(let i=44;i<a.length;i+=2){peak=Math.max(peak,Math.abs(a.readInt16LE(i)));diff=Math.max(diff,Math.abs(a.readInt16LE(i)-b.readInt16LE(i)));}
  const duration=(a.length-44)/(44100*4);expect(duration).toBeGreaterThanOrEqual(20.02);expect(duration).toBeLessThanOrEqual(43.486);
