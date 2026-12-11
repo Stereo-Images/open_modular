@@ -1768,7 +1768,7 @@
     amp.gain.exponentialRampToValueAtTime(Math.max(.000001,note.volume*d.body),shoulder);
     amp.gain.exponentialRampToValueAtTime(Math.max(.000001,note.volume*d.body*.12),end-d.release);
     amp.gain.linearRampToValueAtTime(0,end);
-    filter.type='lowpass';filter.frequency.value=d.cutoff;filter.Q.value=note.motion&&note.kind==='bell'?-3.1:0;
+    filter.type='lowpass';filter.frequency.value=d.cutoff;filter.Q.value=0;
     carrier.connect(amp);amp.connect(filter);
     const pan=own(ctx.createStereoPanner()),level=own(ctx.createGain()),send=own(ctx.createGain());
     pan.pan.setValueAtTime(note.production.panStart,time);pan.pan.linearRampToValueAtTime(note.production.panEnd,end);

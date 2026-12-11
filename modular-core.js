@@ -3223,11 +3223,7 @@
       const result = super.plan(now);
       for (const e of result.events) {
         if (e.spectralMotion) continue;
-        const m = e.spectralMotion = this.motionAt(e.at), p = motionParameters(this.seed);
-        for (const n of e.notes) if (n.kind === 'bell') {
-          const wave = .5 + .5 * Math.sin(2 * Math.PI * m.clock / p.macroPeriod + p.macroPhase);
-          n.dub.cutoff = clamp(n.dub.cutoff * (.82 + .36 * wave) * (.85 + .3 * m.level), 950, 4200);
-        }
+        e.spectralMotion = this.motionAt(e.at);
       }
       return result;
     }

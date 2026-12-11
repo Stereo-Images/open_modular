@@ -56,3 +56,11 @@ test('format 40 rejects missing or malformed motion while format 39 remains supp
  const s=structuredClone(good);delete s.events[0].spectralMotion;assert.throws(()=>core.validateScore(s));
  assert.equal(require('./fixtures/dub-score.cjs')().version,39);
 });
+
+test('new performances preserve the previous bell and bass parameters exactly',()=>{
+ const current=make(),previous=new core.DubEnsemble({seed:42,tone:121,now:0,durationLimit:1770});
+ for(let i=0;i<4;i++)previous.join('p'+i,{seed:218+i,length:'short',now:0});
+ previous.join('d',{seed:91,length:'short',role:'drummer',level:.6,now:0});
+ const notes=e=>run(e).events.filter(e=>['bell','bass'].includes(e.notes[0].kind)).map(e=>e.notes);
+ assert.deepEqual(notes(current),notes(previous));
+});
