@@ -3,7 +3,7 @@
  * This has its own score version and does not change solo engines 1 or 3. */
 (function(root) {
   "use strict";
-  const VERSION = 48;
+  const VERSION = 49;
   const BELL_PROFILES = Object.freeze([
     { ratio: 2.00, index: 0.85, cutoff: 4.8, spread: 1.2, balance: 0.72 },
     { ratio: 2.73, index: 1.15, cutoff: 4.2, spread: 2.4, balance: 0.62 },
@@ -3590,6 +3590,17 @@
       return !this.form.short && [3, 4].includes(section.index) ?
         clamp(this.kitBpm + (this.kitBpm <= 120 ? 6 : -6), 110, 130) : this.kitBpm;
     }
+    shapeOrgan(event, note, section, progress) {
+      const touch = random(event.seed ^ 0x5741524F);
+      const span = note.envelope.attack + note.envelope.hold;
+      const attack = Math.min(.65 + touch() * .25, span * .45), decay = 1.35 + touch() * .4;
+      note.duration = span + decay;
+      note.envelope = { shape: 'organ-layer', attack, hold: span - attack, decay };
+      note.volume *= 1.26 * (section.index === 6 ? .75 - .4 * progress : 1);
+      note.production.roomSend = .34;
+      const member = this.members.get(event.performer);
+      if (member?.ending) member.endAt = Math.max(member.endAt, event.at + note.duration + TAIL);
+    }
     makeBlock(at) {
       const events = super.makeBlock(at), actual = events.find(e => e.notes[0].kind === 'bell')?.at ?? at;
       const section = this.sectionAt(actual);
@@ -3597,14 +3608,7 @@
       for (const event of events) for (const note of event.notes) {
         const touch = random(event.seed ^ 0x5741524F);
         if (note.kind === 'organ') {
-          const span = note.envelope.attack + note.envelope.hold;
-          const attack = Math.min(.65 + touch() * .25, span * .45), decay = 1.35 + touch() * .4;
-          note.duration = span + decay;
-          note.envelope = { shape: 'organ-layer', attack, hold: span - attack, decay };
-          note.volume *= 1.26 * (section.index === 6 ? .75 - .4 * progress : 1);
-          note.production.roomSend = .34;
-          const member = this.members.get(event.performer);
-          if (member?.ending) member.endAt = Math.max(member.endAt, event.at + note.duration + TAIL);
+          this.shapeOrgan(event, note, section, progress);
         } else if (note.kind === 'bell') {
           const fade = section.index === 4 ? .9 - .18 * progress : section.index === 6 ? .72 - .3 * progress : 1;
           note.volume *= .96 * (.84 + touch() * .18) * fade;
@@ -3649,6 +3653,60 @@
     }
     exportRecipe() { return { ...super.exportRecipe(), planner: 'warm-arc-study' }; }
     snapshot(now) { return { ...super.snapshot(now), version: 48 }; }
+  }
+
+  // Restore the reference's rootless organ shells and original articulation
+  // across all climates. Decide density before voice leading, never by deleting
+  // notes from an already voiced chord. Format 48 remains an exact checkpoint.
+  class ReferenceVoicingStudyEnsemble extends WarmArcStudyEnsemble {
+    constructor(options) {
+      super(options);
+      this.chordSequence = this.route.chords.map(chord => Object.freeze({ ...chord, includeRoot: false }));
+      // The reference consumed its initial dwell draw before choosing voices.
+      // Keep that seed alignment; recurring dwell now has its own stream.
+      this.harmonyRng();
+    }
+    climatePlan(step) {
+      const plan = super.climatePlan(step);
+      if (!plan.iteration && !plan.chord.sparse) plan.upperLimit = 4;
+      return plan;
+    }
+    blockVoiceLimit(at, available) {
+      const changing = !this.blockIndex || this.chordBlocks >= this.chordQuota;
+      const plan = this.climatePlan(this.sequenceStep - (changing ? 0 : 1));
+      const section = this.sectionAt(at);
+      const limit = section.index === 6 ? 2 : [2, 4].includes(section.index) ? 3 : 4;
+      const melody = climateMelody(this.tone, this.route, plan.chord);
+      for (let count = Math.min(available, plan.upperLimit, limit); count > 0; count--)
+        if (blockVoicings(this.tone, plan.chord, count).length &&
+            melody.filter(lead => melodyVoicings(this.tone, plan.chord, count - 1, lead).length).length >= 2) return count;
+      throw Error('No reference voicing fits this register.');
+    }
+    supportingVoicings(count, lead) { return melodyVoicings(this.tone, this.chord, count, lead); }
+    sectionOrganLimit() { return 3; }
+    shapeOrgan(event, note, section, progress) {
+      // LeadOrganEnsemble already supplies the reference's seeded 0.18–0.4 s
+      // attack, 0.45 s release, registration, level and 30% room send.
+      if (section.index === 6) note.volume *= .75 - .4 * progress;
+    }
+    makeBlock(at) {
+      const events = super.makeBlock(at), bell = events.find(event => event.notes[0].kind === 'bell');
+      if (!bell) return events;
+      const note = bell.notes[0], upper = events.filter(event => ['bell', 'organ'].includes(event.notes[0].kind)).length;
+      const peak = Math.max(...note.fmEnvelope.map(point => point.level));
+      this.referenceBell ??= { profile: note.production.bellProfile, brightness: note.production.brightness, peak, upper };
+      // A rotating player must not introduce a new, harder bell part. Keep the
+      // opening identity, vary its FM shape by chord pass, and bound the energy.
+      note.production.bellProfile = this.referenceBell.profile;
+      note.production.brightness = Math.min(note.production.brightness, this.referenceBell.brightness);
+      const depth = Math.min(1, this.referenceBell.peak / peak);
+      note.fmEnvelope = note.fmEnvelope.map(point => ({ ...point, level: point.level * depth }));
+      // Thinning the organ must not raise the lead by the inverse voice count.
+      note.volume *= Math.sqrt(Math.min(1, upper / this.referenceBell.upper));
+      return events;
+    }
+    exportRecipe() { return { ...super.exportRecipe(), planner: 'reference-voicing-study' }; }
+    snapshot(now) { return { ...super.snapshot(now), version: 49 }; }
   }
 
   class GranularLeadOrganEnsemble extends ScaleLeadOrganEnsemble {
@@ -3719,7 +3777,7 @@
     const fail = () => { throw Error("This is not a supported Open Modular score."); };
     const number = (n, min, max) => typeof n === "number" && Number.isFinite(n) && n >= min && n <= max;
     const seed = n => number(n, 0, 4294967295) && Number.isInteger(n);
-    if ([41, 42, 43, 44, 45, 46, 47, 48].includes(input?.version)) {
+    if ([41, 42, 43, 44, 45, 46, 47, 48, 49].includes(input?.version)) {
       const clean = validateScoreInternal({ ...input, version: input.version >= 42 ? 37 : 36 }, input.version >= 45, input.version === 48);
       return { ...clean, version: input.version, events: clean.events.map((event, index) => {
         const m = input.events[index].spectralMotion;
@@ -3951,7 +4009,7 @@
       ...(input.version>=39?{masterBpm:input.masterBpm}:{}),events };
   }
   const api = { VERSION, BELL_PROFILES, MAX_MEMBERS, MAX_UPPER_VOICES, MAX_BELL_ATTACKS, BELL_FLOOR, BELL_CEILING, BASS_FLOOR, BASS_CEILING, bassFloor, validTone, SCORE_SECONDS, MIN_BPM, MAX_BPM, MAX_ATTACKS, MAX_EVENTS, TAIL, roomSeconds, roomProfile, CHORDS, BASS_FAMILIES, ALIGNMENT_WINDOW, ALIGNMENT_RELEASE, ALIGNMENT_COOLDOWN, ENVELOPE_CONTRAST_WINDOW, clock, random, bellEnvelope,
-    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, HarmonicEnsemble, DubEnsemble, MovingDubEnsemble, ReferenceEnsemble, WarmStudyEnsemble, ForegroundStudyEnsemble, MutedKickStudyEnsemble, ClimateStudyEnsemble, WarmArcStudyEnsemble, CLIMATE_ROUTES, motionParameters, motionLevel, motionWetCutoff, motionHatCutoff, DUB, dubTone, dubClash, dubVoicings, openBellTimbre, openBellGesture, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
+    exportFrameLength, bellGainPoints, gainAt, bellEnergy, estimatedLevel, pivotProbability, MAX_FOREGROUND, MIN_RESTRIKE, FOREGROUND_ON, FOREGROUND_OFF, HARMONIC_LEVEL, melodicTarget, prominent, chordDissonanceAllowed, voiceLeadingWeight, overlapWeight, Ensemble, BlockEnsemble, LeadOrganEnsemble, ScaleLeadOrganEnsemble, RememberingEnsemble, RichPhraseEnsemble, LuminousEnsemble, SteadyKitEnsemble, SeedTempoKitEnsemble, TR808KitEnsemble, ResponsiveKitEnsemble, GrooveKitEnsemble, DynamicKitEnsemble, StraightKitEnsemble, FasterKitEnsemble, DrummerEnsemble, StructuredEnsemble, HarmonicEnsemble, DubEnsemble, MovingDubEnsemble, ReferenceEnsemble, WarmStudyEnsemble, ForegroundStudyEnsemble, MutedKickStudyEnsemble, ClimateStudyEnsemble, WarmArcStudyEnsemble, ReferenceVoicingStudyEnsemble, CLIMATE_ROUTES, motionParameters, motionLevel, motionWetCutoff, motionHatCutoff, DUB, dubTone, dubClash, dubVoicings, openBellTimbre, openBellGesture, kitHarmonicColor, STEADY_KIT_BPM, LUMINOUS_PIVOTS, PHRASE_BPM, PHRASE_BAR, GranularLeadOrganEnsemble, granularPlan, GRANULAR_DURATION, GRANULAR_BREAK, BLOCK_CHORDS, blockVoicings, blockEnvelope, blockFM, validateScore };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.OpenModular = api;
 })(globalThis);

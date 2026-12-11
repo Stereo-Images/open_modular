@@ -68,11 +68,11 @@ test('one Play synchronizes four players with the reference bell and organ arran
     return {bells,organs,upper,first,outputs:direct.length,recording:recording.length,sharedMix:direct[0].source===recording[0].source};
   });
   expect(result.bells).toHaveLength(1);
-  expect(result.organs).toHaveLength(1); // A quiet organ connects the opening bell phrases.
+  expect(result.organs).toHaveLength(3); // The reference opens with a full rootless organ shell.
   expect(new Set(result.upper.map(e=>e.at)).size).toBe(1);
   expect(result.organs[0].notes[0].volume).toBeLessThan(result.bells[0].notes[0].volume);
-  expect(result.organs[0].notes[0].envelope.decay).toBeGreaterThanOrEqual(1.2);
-  expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(2);
+  expect(result.organs[0].notes[0].envelope.decay).toBe(.45);
+  expect(new Set(result.upper.map(e=>((Math.round(12*Math.log2(e.notes[0].freq/121))%12)+12)%12)).size).toBe(4);
   for(const e of result.bells){const n=e.notes[0];
     expect(n.envelope.attack).toBe(.005);
     expect(n.freq).toBeGreaterThanOrEqual(220);
@@ -270,7 +270,7 @@ test('full performance button downloads a complete melodic WAV and a reusable ge
   const scoreFile = await downloading;
   const scoreBytes = await fs.readFile(await scoreFile.path());
   const score = validateScore(JSON.parse(scoreBytes.toString('utf8')));
-  expect(score.version).toBe(48);
+  expect(score.version).toBe(49);
   expect(new Set(score.events.map(e => e.performer)).size).toBe(5);
   const kinds = new Set(score.events.flatMap(e => e.notes.map(n => n.kind)));
   for (const kind of ['bell', 'organ', 'bass', 'kick', 'hat']) expect(kinds.has(kind)).toBe(true);
@@ -774,7 +774,7 @@ test('native reference bell and organ motion exports reproducibly with complete 
  console.log('Reference WAV',{duration,peak,diff,endpoint});
 });
 
-for(const name of ['warm','foreground','muted-kick','climate','warm-arc']) test(`native ${name} study bell and organ motion exports reproducibly with complete tails`,async({page})=>{
+for(const name of ['warm','foreground','muted-kick','climate','warm-arc','reference-voicing']) test(`native ${name} study bell and organ motion exports reproducibly with complete tails`,async({page})=>{
  test.setTimeout(240000);await open(page,'reference-native-export');
  const score=require(`../fixtures/${name}-score.cjs`)();
  const render=async()=>{await scoreControls(page);await page.locator('#loadScore').setInputFiles({name:'reference.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(score))});const download=page.waitForEvent('download');await page.locator('#exportScore').click();return fs.readFile(await(await download).path());};
