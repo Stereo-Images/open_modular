@@ -2280,6 +2280,7 @@
     }
     function planEvent(event, time, version = currentVersion) {
       const softBell = version === 48 || version === 49;
+      const warmBell = version === 49;
       const deepKick = version >= 43;
       const forwardKick = version >= 44;
       const foregroundKit = version >= 45;
@@ -2366,6 +2367,10 @@
             }
             if (version >= 38) Object.assign(planned, window.OpenModular.openBellTimbre(event.seed, note));
             if (softBell) { planned.filterCutoff *= .9; planned.filterQ = -3.1; }
+            if (warmBell) {
+              planned.filterCutoff = Math.min(planned.filterCutoff, 1400);
+              for (const voice of planned.voices) voice.modIndex = Math.min(voice.modIndex, .9);
+            }
           }
         }
         return planned;

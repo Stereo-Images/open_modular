@@ -3689,6 +3689,22 @@
       // attack, 0.45 s release, registration, level and 30% room send.
       if (section.index === 6) note.volume *= .75 - .4 * progress;
     }
+    makeBlock(at) {
+      const events = super.makeBlock(at), bell = events.find(event => event.notes[0].kind === 'bell');
+      if (!bell) return events;
+      const note = bell.notes[0], upper = events.filter(event => ['bell', 'organ'].includes(event.notes[0].kind)).length;
+      const peak = Math.max(...note.fmEnvelope.map(point => point.level));
+      this.referenceBell ??= { profile: note.production.bellProfile, brightness: note.production.brightness, peak, upper };
+      // A rotating player must not introduce a new, harder bell part. Keep the
+      // opening identity, vary its FM shape by chord pass, and bound the energy.
+      note.production.bellProfile = this.referenceBell.profile;
+      note.production.brightness = Math.min(note.production.brightness, this.referenceBell.brightness);
+      const depth = Math.min(1, this.referenceBell.peak / peak);
+      note.fmEnvelope = note.fmEnvelope.map(point => ({ ...point, level: point.level * depth }));
+      // Thinning the organ must not raise the lead by the inverse voice count.
+      note.volume *= Math.sqrt(Math.min(1, upper / this.referenceBell.upper));
+      return events;
+    }
     exportRecipe() { return { ...super.exportRecipe(), planner: 'reference-voicing-study' }; }
     snapshot(now) { return { ...super.snapshot(now), version: 49 }; }
   }

@@ -2291,7 +2291,7 @@ test('format-46 damps only the kick body and retains the exact format-45 attack 
   ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
   assert.ok(ctx.nodes.every(n=>n.kind!=='oscillator'||n.disconnected));
  }
- assert.deepEqual(attacks[0],attacks[1]);assert.deepEqual(attacks[1],attacks[2]);assert.deepEqual(attacks[2],attacks[3]);
+ assert.deepEqual(attacks[0],attacks[1]);assert.deepEqual(attacks[1],attacks[2]);assert.deepEqual(attacks[2],attacks[3]);assert.deepEqual(attacks[3],attacks[4]);
 });
 
 test('format-48 shades the static bell filter without changing its pitch, FM or envelope',async()=>{
@@ -2311,4 +2311,22 @@ test('format-48 shades the static bell filter without changing its pitch, FM or 
  assert.deepEqual(renders[1].cutoffs,renders[0].cutoffs.map(x=>x*.9));
  assert.deepEqual(renders[1].qs,[-3.1,-3.1]);assert.deepEqual(renders[0].qs,[.6,.6]);
  assert.deepEqual(renders[1].oscillators,renders[0].oscillators);assert.deepEqual(renders[1].gains,renders[0].gains);
+});
+
+test('format-49 bounds the upper bell spectrum and FM index without a dry-filter sweep',async()=>{
+ const fixture=require('./fixtures/reference-voicing-score.cjs')(),original=fixture.events.find(e=>e.notes[0].kind==='bell');
+ for(const profile of [2,6]){
+  const h=modularAudioHarness(),note={...original.notes[0],freq:415.3,production:{...original.notes[0].production,bellProfile:profile}};
+  const pending=h.sandbox.OpenModularAudio.export({...fixture,events:[{...original,time:1,notes:[note]}]}),ctx=h.contexts[0];
+  const carriers=ctx.nodes.filter(n=>n.kind==='oscillator'&&n.startTime===1&&n.connections[0]?.connections[0]?.kind==='filter');
+  assert.equal(carriers.length,2);
+  for(const carrier of carriers){
+   const filter=carrier.connections[0].connections[0];assert.equal(filter.type,'lowpass');assert.equal(filter.Q.value,-3.1);
+   assert.equal(filter.frequency.value,1400);assert.equal(filter.frequency.events.length,0);
+   const modulation=ctx.nodes.find(n=>n.kind==='gain'&&n.connections.includes(carrier.frequency));assert.ok(modulation);
+   assert.equal(modulation.gain.events.length,note.fmEnvelope.length);
+   for(let i=0;i<note.fmEnvelope.length;i++)assert.ok(modulation.gain.events[i][1]<=note.freq*.9*note.fmEnvelope[i].level+1e-9);
+  }
+  ctx.resolve(audioBuffer([new Float32Array(20),new Float32Array(20)]));await pending;
+ }
 });

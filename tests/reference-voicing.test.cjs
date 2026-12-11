@@ -1,8 +1,8 @@
 const {test}=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm');
 const {execFileSync}=require('node:child_process'),core=require('../modular-core');
 const seeds=[0,1,3],pc=n=>(n%12+12)%12;
-function make(seed=42,length='long',count=4,tone=121,drummer=true,Planner=core.ReferenceVoicingStudyEnsemble){
- const e=new Planner({seed,tone,now:0});for(let i=0;i<count;i++)e.join('w'+i,{seed:81+i*136,length,now:0});
+function make(seed=42,length='long',count=4,tone=121,drummer=true,Planner=core.ReferenceVoicingStudyEnsemble,playerSeed=81){
+ const e=new Planner({seed,tone,now:0});for(let i=0;i<count;i++)e.join('w'+i,{seed:playerSeed+i*136,length,now:0});
  if(drummer)e.join('d',{role:'drummer',seed:91,length,level:1,now:0});return e;
 }
 function run(e,step=.2){for(let i=0;i<Math.round(920/step);i++)e.plan(i*step);return core.validateScore(e.snapshot(920));}
@@ -103,6 +103,25 @@ test('reference voicing recipes match live playback, deterministic polling and m
  const e=make(0);for(let i=0;i<300;i++)e.plan(i/5);e.leave('w1',60);e.join('new',{seed:999,length:'long',now:60});
  for(let i=300;i<4600;i++)e.plan(i/5);core.validateScore(e.snapshot(920));assert.equal(e.members.size,0);
  assert.ok(e.events.some(x=>x.performer==='new'));
+});
+
+test('later bell variations keep the warm opening identity and never gain FM depth or sparse-voice loudness',()=>{
+ const identities=new Set();
+ for(const seed of [0,1,3,42,81,217,353,489]){
+  const e=make(seed,'long',4,121,true,core.ReferenceVoicingStudyEnsemble,81+seed*7919);run(e);
+  const bells=e.events.filter(x=>x.notes[0].kind==='bell'),first=bells[0].notes[0];
+  identities.add(first.production.bellProfile);
+  const peak=Math.max(...first.fmEnvelope.map(p=>p.level));let lastHalf=0;
+  for(const event of bells){
+   const n=event.notes[0];assert.equal(n.production.bellProfile,first.production.bellProfile);
+   assert.ok(n.production.brightness<=first.production.brightness);
+   assert.ok(Math.max(...n.fmEnvelope.map(p=>p.level))<=peak+1e-12);
+   assert.ok(n.volume<.072,'a sparse chord must not boost the lead above the full-shell range');
+   if(event.at>e.origin+e.form.duration/2)lastHalf++;
+  }
+  assert.ok(lastHalf>25);
+ }
+ assert.ok(identities.size>=3,'seed-to-seed identities remain varied');
 });
 
 test('format-48 scores retain their exact pitches, organ crossfades, sound controls and form',()=>{
