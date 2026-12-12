@@ -273,3 +273,5 @@ Format 52 retains the same no-ride score events and lowers closed and open hi-ha
 Format 53 adds a Long-only organ expansion across the second rhythmic stretch. Tests compare all original score events with format 52, check the unchanged opening and return at the close, and exercise live/offline parity and repeatable native rendering of a late passage.
 
 Format 54 adds one three-tap muted snare pickup before the second Long drum window. Checks verify its timing, rising levels, absence in Short and drummer-free performances, preservation of all prior events, polling consistency, ordinary Play, worker exports, live/offline playback and repeatable native audio.
+
+Format 55 varies a few hi-hat bars inside the second Long groove. The tests compare the three harmonic routes to format 54, check the sixteenth-note grid, open-hat closures, closed figures and six-hit ceiling, and preserve the prior Luminous score hash. They also cover Short, drummer-free scores, polling, ordinary Play, export, and live and offline playback.
