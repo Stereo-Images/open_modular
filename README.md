@@ -24,7 +24,7 @@ Use the same desktop browser, profile, and site for all windows. Root tuning is 
 
 ## Reference arrangement
 
-New performances use **score format 53**; the public project version remains **v0.1.0**. The format-35 bell-and-organ instruments and register underpin a recurring chord form, with separate drummer controls. The reference recording is *Open_Modular_110_130_BPM_10min.m4a*. Its measured opening pitches and timings match the earlier seed-42 arrangement at a 121 Hz root, with player seeds 81, 217, 353 and 489. The new seed-42 Luminous opening restores its first two pitch sets and original organ controls. The later recurring harmony, beat grid and drum structure remain the newer composition; the complete reference recording is not reproduced verbatim.
+New performances use **score format 54**; the public project version remains **v0.1.0**. The format-35 bell-and-organ instruments and register underpin a recurring chord form, with separate drummer controls. The reference recording is *Open_Modular_110_130_BPM_10min.m4a*. Its measured opening pitches and timings match the earlier seed-42 arrangement at a 121 Hz root, with player seeds 81, 217, 353 and 489. The new seed-42 Luminous opening restores its first two pitch sets and original organ controls. The later recurring harmony, beat grid and drum structure remain the newer composition; the complete reference recording is not reproduced verbatim.
 
 The single lead bell stays within **220–415.3 Hz** and never strikes the same pitch more than **four consecutive times**. It retains a **5 ms attack** and evolving FM envelope. The restored pitch-relative low-pass has a **10% lower cutoff**, an absolute **1.4 kHz ceiling**, and a flat response for a softer upper-mid edge. FM index is capped at **0.9**. Modest seeded strike-level variation and a slightly greater reverb send shade repeated notes; the cutoff stays fixed throughout each note. Dry lead notes do not overlap. Bell, organ and bass attacks share the drum clock: they fall on beats or eighth-note offbeats, including delayed bass entries. Block lengths follow that grid, while the warm envelopes and full room decays remain. The clock continues during drum rests, and tempo changes begin at shared beat boundaries. Up to three softer organ voices support it, avoiding duplicate upper pitch classes and semitone clusters; bass can descend to approximately **E1 (41.2 Hz)**. Each study chooses one recurring four-chord route and keeps its tonal center throughout. Bass inversions stay inside the current chord.
 
@@ -68,7 +68,7 @@ Expand **Keep a performance** in a player to save the captured ensemble score, l
 
 Exports are **44.1 kHz, 16-bit stereo WAV**. Rendering retains the complete room, trimming only final padding below −80 dBFS with at least two seconds beyond the dry notes and the last above-threshold sample. Interior gaps are never trimmed. Supported browsers schedule long exports in small batches and release finished voices. Browsers without offline suspension schedule the score upfront; long exports still require substantial memory.
 
-Saved formats **1–18 and 22–52** retain their historical planners and rendering, including the later four-bell experiments. [Format-38 notes](docs/harmonic-variation.md) and [format-39/40 notes](docs/dub-refinements.md) document those earlier experiments. The separate solo player retains its sound and generator.
+Saved formats **1–18 and 22–53** retain their historical planners and rendering, including the later four-bell experiments. [Format-38 notes](docs/harmonic-variation.md) and [format-39/40 notes](docs/dub-refinements.md) document those earlier experiments. The separate solo player retains its sound and generator.
 
 ## Running locally
 
@@ -98,3 +98,5 @@ The starting point was the November 6, 2026 modular revision of Open, [b6e6aca](
 [MIT License](LICENSE). Copyright (c) 2026 Aaron Koppel.
 
 Long performances gradually expand the organ during the second rhythmic stretch, then withdraw that expansion through the closing recollection. The lowest organ voice gains a quiet octave foundation above the bass register; the organ adds modest lower-harmonic warmth, wider stereo placement and a 5% filter opening. The opening, Short performances, bell melody and quieter ride-free drums retain their existing arrangement.
+
+Long performances with a drummer add one muted three-tap snare pickup before the second rhythmic stretch. The taps occupy the last one-and-a-half beats, rise gently in level, and finish half a beat before the entry. Short performances and ordinary chord changes receive no pickup.

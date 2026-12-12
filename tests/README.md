@@ -271,3 +271,5 @@ Format 51 restores the complete format-49 bell sound and removes only the ride c
 Format 52 retains the same no-ride score events and lowers closed and open hi-hats, including their echoes, to 70% of their previous level. The existing current-playback, ordinary-Play and native-export checks exercise format 52; historical format-51 replay retains its previous mix.
 
 Format 53 adds a Long-only organ expansion across the second rhythmic stretch. Tests compare all original score events with format 52, check the unchanged opening and return at the close, and exercise live/offline parity and repeatable native rendering of a late passage.
+
+Format 54 adds one three-tap muted snare pickup before the second Long drum window. Checks verify its timing, rising levels, absence in Short and drummer-free performances, preservation of all prior events, polling consistency, ordinary Play, worker exports, live/offline playback and repeatable native audio.
